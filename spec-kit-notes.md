@@ -1,0 +1,70 @@
+# Spec Kit Notes
+
+Working notes about how this challenge was executed with GitHub SpecKit + Claude Code.
+Required by the challenge submission artifacts.
+
+## LLM Used
+- **Claude (via Claude Code)**, Opus 4.7 1M context.
+- Reason: strong long-context architectural reasoning, native SpecKit integration as
+  skills (`/speckit.constitution`, `/speckit.specify`, `/speckit.clarify`,
+  `/speckit.plan`, `/speckit.tasks`, `/speckit.analyze`, `/speckit.implement`), and
+  high-quality Go and React/TypeScript code generation. Full reasoning kept in `README.md`.
+
+## SpecKit Commands Used
+
+| Phase            | Command                  | Artifact                                  | Status   |
+| ---------------- | ------------------------ | ----------------------------------------- | -------- |
+| Foundations      | (manual)                 | `docs/*.md`, `CLAUDE.md`, `.gitignore`    | done     |
+| Constitution     | `/speckit.constitution`  | `.specify/memory/constitution.md`         | pending  |
+| Specify          | `/speckit.specify`       | `specs/001-reservation/spec.md`           | pending  |
+| Clarify          | `/speckit.clarify`       | spec updates                              | pending  |
+| Plan             | `/speckit.plan`          | `specs/001-reservation/plan.md`           | pending  |
+| Tasks            | `/speckit.tasks`         | `specs/001-reservation/tasks.md`          | pending  |
+| Analyze          | `/speckit.analyze`       | consistency report                        | pending  |
+| Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/      | pending  |
+
+## Assumptions
+
+(Updated as they come up. Each assumption is recorded here so reviewers can see what
+was decided when the challenge was ambiguous.)
+
+- **Multi-user identity**: the challenge does not require authentication, so a
+  reservation is identified only by its UUID. The "Your Reservations" view in the UI
+  is scoped client-side (localStorage of created reservation IDs) until/unless
+  auth is added. This is documented further in `spec.md`.
+- **TTL precision**: "60s auto-expiration" is interpreted as "best-effort within 5s
+  of the configured TTL", driven by the server tick. Reads also filter on
+  `expires_at > NOW()` so any read after the deadline sees the item as available
+  even before the next tick.
+- **Currency / pricing**: not mentioned by the PDF; items only carry name and stock
+  counts. We will not add price fields.
+- **Auth on WebSocket**: anonymous connection accepted; the hub broadcasts only
+  inventory-level events (item stock, reservation expirations by ID), so no
+  user-scoped data leaks.
+
+## Refinements / Pivots
+
+(Document HERE every time we change direction during a SpecKit phase. Format:
+`YYYY-MM-DD — phase — what changed — why`.)
+
+- (none yet)
+
+## Time Log
+
+Tracking time per phase to comply with the challenge's "report time spent" requirement.
+Times are HH:MM and represent active work, not wall clock.
+
+| Date       | Phase / Activity                           | Time   | Notes |
+| ---------- | ------------------------------------------ | ------ | ----- |
+| 2026-05-27 | Foundations (docs, decisions, data access) | TBD    | Pre-SpecKit context setup |
+| TBD        | `/speckit.constitution`                    |        |       |
+| TBD        | `/speckit.specify`                         |        |       |
+| TBD        | `/speckit.clarify`                         |        |       |
+| TBD        | `/speckit.plan`                            |        |       |
+| TBD        | `/speckit.tasks`                           |        |       |
+| TBD        | `/speckit.analyze`                         |        |       |
+| TBD        | Backend implementation                     |        |       |
+| TBD        | Frontend implementation                    |        |       |
+| TBD        | Tests + tuning                             |        |       |
+| TBD        | Documentation polish                       |        |       |
+| **Total**  |                                            | **—**  |       |
