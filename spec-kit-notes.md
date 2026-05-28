@@ -15,9 +15,10 @@ Required by the challenge submission artifacts.
 | Phase            | Command                  | Artifact                                  | Status   |
 | ---------------- | ------------------------ | ----------------------------------------- | -------- |
 | Foundations      | (manual)                 | `docs/*.md`, `CLAUDE.md`, `.gitignore`    | done     |
-| Constitution     | `/speckit.constitution`  | `.specify/memory/constitution.md`         | pending  |
-| Specify          | `/speckit.specify`       | `specs/001-reservation/spec.md`           | pending  |
-| Clarify          | `/speckit.clarify`       | spec updates                              | pending  |
+| EOL policy       | (manual)                 | `.gitattributes`                          | done     |
+| Constitution     | `/speckit.constitution`  | `.specify/memory/constitution.md` v1.0.0  | done     |
+| Specify          | `/speckit.specify`       | `specs/001-reservation-system/spec.md`    | done     |
+| Clarify          | `/speckit.clarify`       | spec updates                              | next     |
 | Plan             | `/speckit.plan`          | `specs/001-reservation/plan.md`           | pending  |
 | Tasks            | `/speckit.tasks`         | `specs/001-reservation/tasks.md`          | pending  |
 | Analyze          | `/speckit.analyze`       | consistency report                        | pending  |
