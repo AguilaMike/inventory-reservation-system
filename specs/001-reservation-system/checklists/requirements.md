@@ -33,7 +33,7 @@
 
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`.
 
-### Validation Pass Summary (Iteration 1)
+### Validation Pass Summary (Iteration 1 — before /speckit-clarify)
 
 All checklist items pass. Notable evidence:
 
@@ -41,6 +41,17 @@ All checklist items pass. Notable evidence:
 - **Edge case coverage**: 10 enumerated cases match the constitution's Principle VI requirement (`docs/sdd-workflow.md` baseline list). Each case states the required behavior, not just the scenario.
 - **Idempotency completeness**: covered for both `POST /reservations` (FR-002–FR-005) and `DELETE /reservations/:id` (FR-009, FR-010).
 - **Measurable success criteria**: SC-001 quantifies concurrency (100→10/90); SC-004 quantifies real-time latency (≤1s); SC-005 quantifies TTL precision (≤5s drift); all are user-observable, not implementation-specific.
-- **No [NEEDS CLARIFICATION] markers**: the input was specific enough that no critical decision required deferral. The `/speckit-clarify` phase remains available to probe for any latent ambiguity.
 
-Ready to proceed to `/speckit-clarify` (or directly to `/speckit-plan` if no clarifications surface).
+### Validation Pass Summary (Iteration 2 — after /speckit-clarify)
+
+All checklist items still pass after the clarification session. Changes integrated:
+
+- **DELETE authorization** (security/identity boundary): the reservation UUID is now explicitly treated as the implicit bearer credential (FR-019). Assumption updated.
+- **Reservation short code** (UI/entity alignment with the visual reference): added FR-020 — `reservation_code` is a monotonically increasing integer issued by the database; UUID remains the bearer. Entity description for Reservation refined.
+- **Observability surface**: FR-021 mandates structured key/value logging across handlers, use cases, and the unit of work. FR-022 mandates `GET /healthz` and `GET /readyz`. Tech leak (`log/slog`) was caught and removed; logger choice is deferred to plan.md.
+- **Rate limiting / abuse protection**: declared explicitly out of scope in Assumptions to close the gap a reviewer would otherwise flag.
+- **Seed catalog**: documented in Assumptions as six items matching the visual reference (Vintage Camera, Mechanical Watch, Acoustic Guitar, Smart Flask, Running Shoes, Gaming Mouse).
+
+Iteration 2 results: **16 / 16 checklist items passing → 16 / 16 (unchanged)**. No regressions. Spec count: 22 functional requirements (was 18), 10 edge cases (unchanged), 7 success criteria (unchanged).
+
+Ready to proceed to `/speckit-plan`.

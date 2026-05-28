@@ -18,8 +18,8 @@ Required by the challenge submission artifacts.
 | EOL policy       | (manual)                 | `.gitattributes`                          | done     |
 | Constitution     | `/speckit.constitution`  | `.specify/memory/constitution.md` v1.0.0  | done     |
 | Specify          | `/speckit.specify`       | `specs/001-reservation-system/spec.md`    | done     |
-| Clarify          | `/speckit.clarify`       | spec updates                              | next     |
-| Plan             | `/speckit.plan`          | `specs/001-reservation/plan.md`           | pending  |
+| Clarify          | `/speckit.clarify`       | spec.md Clarifications + FR-019..FR-022   | done     |
+| Plan             | `/speckit.plan`          | `specs/001-reservation-system/plan.md`    | next     |
 | Tasks            | `/speckit.tasks`         | `specs/001-reservation/tasks.md`          | pending  |
 | Analyze          | `/speckit.analyze`       | consistency report                        | pending  |
 | Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/      | pending  |
@@ -48,7 +48,10 @@ was decided when the challenge was ambiguous.)
 (Document HERE every time we change direction during a SpecKit phase. Format:
 `YYYY-MM-DD — phase — what changed — why`.)
 
-- (none yet)
+- 2026-05-28 — /speckit-clarify — caught a tech leak (`log/slog`) inside the
+  Clarifications Q3 answer during validation; rewrote to defer logger library
+  choice to plan.md. Reason: the spec must remain technology-agnostic
+  (Constitution Principle VII).
 
 ## Time Log
 
