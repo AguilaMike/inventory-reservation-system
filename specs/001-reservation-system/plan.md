@@ -154,18 +154,25 @@ backend/
 │   │   ├── ws/
 │   │   │   ├── hub.go               # Connection registry + fanout
 │   │   │   └── client.go            # Per-connection reader/writer goroutines
-│   │   └── ticker/
-│   │       └── ticker.go            # 5s loop calling ReclaimExpired
-│   └── interfaces/
-│       └── http/
-│           ├── router.go            # Chi router wiring
-│           ├── middleware/          # request-id, logging, recovery, idempotency-key extractor
-│           ├── handlers/
-│           │   ├── inventory.go     # GET /items
-│           │   ├── reservations.go  # POST /reservations, DELETE /reservations/:id
-│           │   ├── health.go        # GET /healthz, GET /readyz
-│           │   └── websocket.go     # GET /ws (upgrade + hub registration)
-│           └── dto/                 # Request/response DTOs + canonical JSON hashing
+│   │   ├── broadcaster/
+│   │   │   └── noop.go              # No-op Broadcaster used until the hub lands (Phase 5)
+│   │   ├── ticker/
+│   │   │   └── ticker.go            # 5s loop calling ReclaimExpired
+│   │   └── logging/
+│   │       └── logger.go            # slog JSON handler factory (FR-021, research.md R-10)
+│   ├── interfaces/
+│   │   └── http/
+│   │       ├── router.go            # Chi router wiring
+│   │       ├── errors.go            # Domain-error → HTTP status/code envelope mapper
+│   │       ├── middleware/          # request-id, logging, recovery, idempotency-key extractor
+│   │       ├── handlers/
+│   │       │   ├── inventory.go     # GET /items
+│   │       │   ├── reservations.go  # POST /reservations, DELETE /reservations/:id
+│   │       │   ├── health.go        # GET /healthz, GET /readyz
+│   │       │   └── websocket.go     # GET /ws (upgrade + hub registration)
+│   │       └── dto/                 # Request/response DTOs + canonical JSON hashing
+│   └── testutil/
+│       └── postgres.go              # testcontainers-go Postgres helper for integration tests
 └── go.mod
 
 db/

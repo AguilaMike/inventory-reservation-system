@@ -112,10 +112,15 @@ mandatory.
 ## R-06 — TTL expiration model
 
 **Decision**: Two layers:
-1. **Lazy expiration on every read.** Read queries (`GET /items`, the
-   reservations sidebar fetch, and reserve/release flows) filter
-   `WHERE status = 'active' AND expires_at > NOW()`. A reservation that has
-   passed its deadline is treated as already gone *before* the next tick runs.
+1. **Lazy expiration on every inventory read.** Inventory read queries
+   (`GET /items` and the reservations-sidebar refresh) compute effective
+   `reserved_stock` by joining with reservations under
+   `WHERE status = 'active' AND expires_at > NOW()`, so a reservation that
+   has passed its deadline is treated as already gone *before* the next
+   tick runs. The write path (Reserve, Release) continues to read the
+   persisted `items.reserved_stock` under `FOR UPDATE`; the 5 s tick
+   converges the persisted value within FR-012's window. See
+   `data-model.md` §3.4 for the asymmetry rationale.
 2. **Server tick every 5 seconds.** A single in-process goroutine wakes every
    5 s, runs `usecases.ReclaimExpired`, transitions matching rows to `expired`,
    returns their held stock to the item via `LockForUpdate` + `UpdateReservedStock`,

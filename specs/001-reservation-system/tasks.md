@@ -14,6 +14,15 @@ mandates four concurrency / idempotency integration tests that must pass under
 (data-model.md §7). Tests that go beyond those two surfaces (e.g., handler
 tests for trivial validation paths) are explicitly out of scope.
 
+**Coverage note for FR-018 (404 on unknown identifiers)**: the 404 path is
+covered *structurally* by the chain `domain.ErrItemNotFound` /
+`domain.ErrReservationNotFound` (T012) → `interfaces/http/errors.go`
+`WriteError` mapper (T019) → use-case branches (T034 for items, T055/T056
+for reservations). No dedicated handler-level 404 integration test is
+included; this is consistent with the rule above (trivial validation
+paths are out of scope) and with the project's "test what matters" stance
+(CLAUDE.md "Coding Principles").
+
 **Organization**: Tasks are grouped by user story so each story can be shipped
 as an independent increment. Phase 1 (Setup) and Phase 2 (Foundational) are
 shared prerequisites; Phases 3–5 map to the three user stories from `spec.md`
@@ -68,7 +77,7 @@ and the health endpoints — none of which belong to a single user story.
 - [ ] T012 [P] Declare sentinel domain errors in `backend/internal/domain/errors.go`: the nine values listed in `data-model.md §2` (`ErrItemNotFound`, `ErrReservationNotFound`, `ErrInvalidQuantity`, `ErrInvalidPayload`, `ErrInsufficientStock`, `ErrIdempotencyConflict`, `ErrMissingIdempotencyKey`, `ErrInvalidIdempotencyKey`, `ErrInvariantViolation`). No methods; just typed sentinel errors.
 - [ ] T013 Define the `Tx` and `UnitOfWork` ports in `backend/internal/application/ports/unit_of_work.go` exactly as shown in `data-model.md §4`; `Tx` stays an opaque marker.
 - [ ] T014 [P] Define the three repository ports (`ItemRepository`, `ReservationRepository`, `IdempotencyRepository`) in `backend/internal/application/ports/repositories.go` with the signatures in `data-model.md §4`.
-- [ ] T015 [P] Define the `Broadcaster` port in `backend/internal/application/ports/broadcaster.go`, plus a no-op implementation `NoopBroadcaster` in `backend/internal/infrastructure/ws/noop_broadcaster.go` so the use cases can be wired before Phase 5 lands the real hub.
+- [ ] T015 [P] Define the `Broadcaster` port in `backend/internal/application/ports/broadcaster.go`, plus a no-op implementation `NoopBroadcaster` in `backend/internal/infrastructure/broadcaster/noop.go` (dedicated subdirectory — `infrastructure/ws/` is reserved for the real WebSocket hub, T062–T064) so the use cases can be wired before Phase 5 lands the real hub.
 - [ ] T016 [P] Define the `Clock` port in `backend/internal/application/ports/clock.go` plus a `RealClock` in the same file (returns `time.Now().UTC()`).
 - [ ] T017 Implement the PostgreSQL `UnitOfWork` adapter in `backend/internal/infrastructure/postgres/unit_of_work.go`: opens a `pgx.Tx` with `pgx.TxOptions{IsoLevel: pgx.ReadCommitted}`, commits on success, rolls back on any returned error, and exposes the underlying `pgx.Tx` via a private concrete struct that satisfies `ports.Tx`.
 - [ ] T018 Build the Chi router skeleton in `backend/internal/interfaces/http/router.go` and wire the cross-cutting middleware in `backend/internal/interfaces/http/middleware/`: `request_id.go` (generate if missing, echo in `X-Request-ID`), `recovery.go` (panic → 500 with `internal_error` envelope), `logging.go` (slog access log keyed by request_id), and `cors.go` (allow the Vite dev origin in development).
@@ -97,7 +106,12 @@ require a manual refresh — the *server* correctness is what's being tested.
 ### Domain layer (zero deps)
 
 - [ ] T024 [P] [US1] Implement `domain.Item` in `backend/internal/domain/item.go`: fields (`ID`, `Name`, `TotalStock`, `ReservedStock`, `CreatedAt`, `UpdatedAt`) and methods `Reserve(qty int) error` (returns `ErrInvalidQuantity` / `ErrInsufficientStock`) and `Release(qty int) error` (returns `ErrInvariantViolation` if qty > reserved_stock). Derived `AvailableStock()` and `OutOfStock()` are methods, never persisted (data-model.md §1.1).
-- [ ] T025 [P] [US1] Implement `domain.Reservation` in `backend/internal/domain/reservation.go`: fields per `data-model.md §1.2`, a `NewReservation(itemID, qty, now)` constructor that sets `expires_at = now + 60s` and `status = "active"`, and a `Status` type with the three valid values. No status mutators on the struct — status transitions happen through repository updates so the transaction owns the change.
+- [ ] T025 [P] [US1] Implement `domain.Reservation` in `backend/internal/domain/reservation.go`: fields per `data-model.md §1.2`, a `NewReservation(itemID, qty, now)` constructor that:
+  - generates `id` via `uuid.NewRandom()` from `github.com/google/uuid` (UUID v4, reads from `crypto/rand` — the cryptographically secure path required by FR-019). The constructor returns `(*Reservation, error)`; an RNG failure is propagated, never swallowed.
+  - sets `expires_at = now.Add(60 * time.Second)`,
+  - sets `status = "active"`.
+
+  Add a `Status` type with the three valid values (`active`, `released`, `expired`). No status mutators on the struct — status transitions happen through repository updates so the transaction owns the change. The `reservation_code` is left zero-valued by `NewReservation`; it is populated by `Insert` (T031) from the DB-issued `GENERATED ALWAYS AS IDENTITY` column.
 - [ ] T026 [P] [US1] Implement `domain.IdempotencyRecord` and the canonical-JSON SHA-256 hashing helper in `backend/internal/domain/idempotency.go`: `CanonicalSHA256(payload []byte) string` sorts JSON object keys lexicographically and re-serializes before hashing. This is the function `POST /reservations` uses to compute `request_hash` (data-model.md §1.3, research.md R-07).
 
 ### Domain unit tests (Constitution Principle V; required)
@@ -108,15 +122,20 @@ require a manual refresh — the *server* correctness is what's being tested.
 
 ### Persistence adapters
 
-- [ ] T030 [P] [US1] Implement `postgres.ItemRepository` in `backend/internal/infrastructure/postgres/item_repository.go`: `List`, `LockForUpdate` (`SELECT ... FOR UPDATE`), `UpdateReservedStock`. Scans every column declared in `data-model.md §5`; takes a `ports.Tx` and never the pool.
+- [ ] T030 [P] [US1] Implement `postgres.ItemRepository` in `backend/internal/infrastructure/postgres/item_repository.go`:
+  - `List(ctx)` — pool-backed read; runs the lazy-filter SQL from `data-model.md §3.4` (SELECT items joined with `COALESCE(SUM(quantity)` from active reservations where `expires_at > NOW()`, else 0)). The persisted `items.reserved_stock` column is NOT read by this query (FR-012 + Constitution "TTL evaluation": lazy expiration is mandatory on reads).
+  - `LockForUpdate(ctx, tx, id)` — `SELECT ... FROM items WHERE id=$1 FOR UPDATE` inside the supplied `ports.Tx`; reads the persisted `reserved_stock` column for the write path.
+  - `UpdateReservedStock(ctx, tx, id, reserved)` — UPDATE inside the supplied `ports.Tx`.
+
+  The struct holds the `*pgxpool.Pool` injected at construction (used only by `List`); write methods always go through the `ports.Tx` parameter.
 - [ ] T031 [P] [US1] Implement `postgres.ReservationRepository` in `backend/internal/infrastructure/postgres/reservation_repository.go`: `Insert` (returns the DB-issued `reservation_code`), `GetByID`, `UpdateStatus`, `ListExpired` (filters `status='active' AND expires_at <= NOW()`).
 - [ ] T032 [P] [US1] Implement `postgres.IdempotencyRepository` in `backend/internal/infrastructure/postgres/idempotency_repository.go`: `Find` (returns `nil, nil` when no row; nil-and-nil deliberately, callers branch on the returned pointer), `Store` (inserts with `(key, request_hash, response_body, response_status, reservation_id)`).
 
 ### Application use cases
 
 - [ ] T033 [P] [US1] Implement `usecases.ListInventory` in `backend/internal/application/usecases/list_inventory.go`: calls `ItemRepo.List(ctx)` outside any transaction and returns DTOs.
-- [ ] T034 [US1] Implement `usecases.ReserveItem` in `backend/internal/application/usecases/reserve_item.go`: the full UoW transaction described in `data-model.md §3.1` (idempotency `Find` → branch on hash → `LockForUpdate` → `Item.Reserve` → persist item & reservation → idempotency `Store`). The replay branch returns a typed `ReplayResponse{status, body}` so the handler can write the original status code verbatim. On commit success the use case calls `Broadcaster.Publish("inventory.updated", item)` — wired to `NoopBroadcaster` until Phase 5.
-- [ ] T035 [US1] Implement `usecases.ReclaimExpired` in `backend/internal/application/usecases/reclaim_expired.go`: the loop described in `data-model.md §3.3`. Returns the set of `(affected items, expired reservations)` so the caller can broadcast post-commit.
+- [ ] T034 [US1] Implement `usecases.ReserveItem` in `backend/internal/application/usecases/reserve_item.go`: the full UoW transaction described in `data-model.md §3.1` (idempotency `Find` → branch on hash → `LockForUpdate` → `Item.Reserve` → persist item & reservation → idempotency `Store`). The replay branch returns a typed `ReplayResponse{status, body}` so the handler can write the original status code verbatim. On commit success the use case calls `Broadcaster.Publish("inventory.updated", item)` — wired to `NoopBroadcaster` until Phase 5. **Logging (FR-021, `research.md` R-10)**: the constructor accepts a `*slog.Logger`; the use case emits structured events keyed by `msg`: `idempotency.hit` / `idempotency.miss` / `idempotency.conflict` on the `Find` branches, `lock.acquired` after `LockForUpdate` succeeds, `stock.updated` after `UpdateReservedStock`, `reservation.created` after commit, `broadcast.published` after the publish call. Each line carries `request_id`, `idempotency_key`, `item_id`, `reservation_id` (when known), `quantity`, and `duration_ms`.
+- [ ] T035 [US1] Implement `usecases.ReclaimExpired` in `backend/internal/application/usecases/reclaim_expired.go`: the loop described in `data-model.md §3.3`. Returns the set of `(affected items, expired reservations)` so the caller can broadcast post-commit. **Logging (FR-021, R-10)**: the constructor accepts a `*slog.Logger`. Emit `lock.acquired` per affected item, `stock.updated` per item, `reservation.expired` per row. Same envelope and attrs as T034.
 - [ ] T036 [US1] Implement the 5-second server tick in `backend/internal/infrastructure/ticker/ticker.go`: a `Start(ctx, interval)` function that runs `ReclaimExpired` on a `time.Ticker`, logs a single line per tick (count of items affected, count of reservations expired), and broadcasts `inventory.updated` + `reservation.expired` post-commit. Interval is `EXPIRATION_TICK_INTERVAL` (default `5s`).
 
 ### HTTP layer
@@ -125,11 +144,13 @@ require a manual refresh — the *server* correctness is what's being tested.
 - [ ] T038 [US1] Implement the `Idempotency-Key` extractor middleware in `backend/internal/interfaces/http/middleware/idempotency_key.go`: presence check (→ `ErrMissingIdempotencyKey`), format check (ASCII printable, 1..255 chars → `ErrInvalidIdempotencyKey`). Stores the key in the request context.
 - [ ] T039 [US1] Implement `GET /items` in `backend/internal/interfaces/http/handlers/inventory.go`: calls `usecases.ListInventory`, returns the response shape from `contracts/openapi.yaml`.
 - [ ] T040 [US1] Implement `POST /reservations` in `backend/internal/interfaces/http/handlers/reservations.go`: reads body, computes canonical SHA-256, calls `usecases.ReserveItem`, handles both `ReplayResponse` (write stored status + body) and the normal success path (`201` with DTO). All errors flow through the mapper from T019.
-- [ ] T041 [US1] Wire the US1 endpoints, middleware, ticker, and use-case constructors in `backend/cmd/api/main.go`: inject the real repositories (T030–T032), `RealClock` (T016), and `NoopBroadcaster` (T015) into the use cases. Register `GET /items` and `POST /reservations` on the router (T018). Start the ticker goroutine (T036) with a context tied to the server lifecycle.
+- [ ] T041 [US1] Wire the US1 endpoints, middleware, ticker, and use-case constructors in `backend/cmd/api/main.go`: inject the real repositories (T030–T032), `RealClock` (T016), `NoopBroadcaster` (T015), and the `*slog.Logger` built in T011 into the use cases. Register `GET /items` and `POST /reservations` on the router (T018). Start the ticker goroutine (T036) with a context tied to the server lifecycle.
 
 ### Integration tests (Constitution Principle II; required)
 
-- [ ] T042 [US1] Integration test for `GET /items` in `backend/internal/interfaces/http/handlers/inventory_test.go`: `testcontainers` Postgres, applies migrations, calls the endpoint, verifies six seeded items and the derived fields (`available_stock`, `out_of_stock`).
+- [ ] T042 [US1] Integration tests for `GET /items` in `backend/internal/interfaces/http/handlers/inventory_test.go` (`testcontainers` Postgres, migrations applied). Two cases:
+  - **Baseline**: verifies six seeded items and the derived fields (`available_stock`, `out_of_stock`).
+  - **Lazy filter (FR-012, "clients reading the inventory after the deadline see the returned stock even before the reclaim tick runs")**: insert a reservation with `status='active'` and `expires_at` already in the past (i.e., the 5 s tick has not run yet); call `GET /items`; assert the response reports the stock as released — the lazy SQL excludes the expired reservation even before reclaim. Persisted `items.reserved_stock` is NOT touched by this test.
 - [ ] T043 [US1] **Concurrency test 1** — `TestReserve_LastUnit_Concurrent` in `backend/internal/infrastructure/postgres/concurrency_reserve_test.go`: seed an item with `total_stock=1`, fire 50 goroutines calling `usecases.ReserveItem` concurrently, assert exactly one returns success and 49 return `ErrInsufficientStock`; `items.reserved_stock` MUST equal 1 at end.
 - [ ] T044 [US1] **Concurrency test 2** — `TestReserve_TenSlots_HundredRequests` in the same package: seed an item with `total_stock=10`, fire 100 goroutines, assert exactly 10 succeed, 90 fail, no CHECK-constraint violation, `reserved_stock=10` at end.
 - [ ] T045 [US1] **Concurrency test 3** — `TestReserve_SameIdempotencyKey_Parallel` in the same package: two goroutines race with the same `Idempotency-Key` and the same payload; both responses MUST contain the same reservation UUID and `reservation_code`; `items.reserved_stock` decrements exactly once.
@@ -161,9 +182,9 @@ Release before the timer expires, verify the sidebar row disappears and the
 available count increases by 2; replay the DELETE → same response, no second
 stock increase.
 
-- [ ] T055 [US2] Implement `usecases.ReleaseReservation` in `backend/internal/application/usecases/release_reservation.go`: the UoW transaction described in `data-model.md §3.2`, including the short-circuit branches that return `already_released` / `already_expired` `ReleaseResponse` values without touching stock. Post-commit broadcast of `reservation.released` + `inventory.updated` when state actually changed.
+- [ ] T055 [US2] Implement `usecases.ReleaseReservation` in `backend/internal/application/usecases/release_reservation.go`: the UoW transaction described in `data-model.md §3.2`, including the short-circuit branches that return `already_released` / `already_expired` `ReleaseResponse` values without touching stock. Post-commit broadcast of `reservation.released` + `inventory.updated` when state actually changed. **Logging (FR-021, R-10)**: the constructor accepts a `*slog.Logger`. On the short-circuit branches emit `release.short_circuit` with `prior_status`; on the active branch emit `lock.acquired`, `stock.updated`, `reservation.released`, `broadcast.published`. Carry `request_id`, `reservation_id`, `item_id`, `quantity`, `duration_ms`.
 - [ ] T056 [US2] Implement `DELETE /reservations/{id}` in `backend/internal/interfaces/http/handlers/reservations.go` (same file as `POST`): calls the use case, maps the three `status` values (`released`, `already_released`, `already_expired`) to `200` per the OpenAPI contract, maps `ErrReservationNotFound` to `404`.
-- [ ] T057 [US2] Wire the new use case and route in `backend/cmd/api/main.go`.
+- [ ] T057 [US2] Wire the new use case and route in `backend/cmd/api/main.go`: inject the shared repositories, `RealClock`, `NoopBroadcaster`, and the `*slog.Logger` into `usecases.ReleaseReservation`; register `DELETE /reservations/{id}` on the router.
 - [ ] T058 [US2] **Concurrency test 4** — `TestRelease_TwiceIdempotent` in `backend/internal/infrastructure/postgres/concurrency_release_test.go`: sequential variant (release, then release again) and parallel variant (two goroutines releasing the same reservation). Both MUST return success; `items.reserved_stock` MUST decrement exactly once.
 - [ ] T059 [US2] Integration test for the release-while-expiring race (`Edge Case 2`) in the same package: reservation reaches `expires_at`, the ticker runs and the handler runs nearly simultaneously; assert stock is returned exactly once and both calls observe a consistent end state.
 - [ ] T060 [P] [US2] Typed API client for `DELETE /reservations/{id}` in `frontend/src/api/reservations.ts`.
@@ -194,7 +215,9 @@ the last unit in window A, verify window B updates to "Out of Stock" within
 - [ ] T069 [P] [US3] `Toast` component and an "Item Taken" toast trigger in `frontend/src/components/Toast.tsx`: shown when the user's `POST /reservations` returns `409 insufficient_stock` for an item the dashboard had shown as available (Edge Case 1, SC-006).
 - [ ] T070 [US3] Hub fanout integration test in `backend/internal/infrastructure/ws/hub_test.go`: register N in-process clients, publish an event, assert all N receive it within 100 ms; assert that a slow client (never reads) does not block the others and is eventually evicted.
 - [ ] T071 [US3] End-to-end WebSocket round-trip integration test in `backend/internal/interfaces/http/handlers/websocket_test.go`: start the server with `testcontainers` Postgres, connect a real `gorilla/websocket` client, fire a `POST /reservations` via HTTP, assert the client receives `inventory.updated` within 1 second containing the updated `Item` DTO.
-- [ ] T072 [P] [US3] Vitest test for the reconnect backoff schedule in `frontend/src/ws/client.test.ts`: fake timers verify the 500/1000/2000/5000/10000 ms cap behavior.
+- [ ] T072 [P] [US3] Vitest tests in `frontend/src/ws/client.test.ts`:
+  - **Backoff schedule**: fake timers verify the 500 / 1000 / 2000 / 5000 / 10000 ms cap of the reconnect backoff (`research.md` R-12).
+  - **Reconnect re-sync (SC-007, Edge Case 10)**: with MSW mocking `GET /items` and a fake WebSocket, simulate a 10 s disconnect during which the mocked inventory changes (e.g., the last unit of one item is reserved by another client); restore the WebSocket; assert the inventory store reflects the new state within 1 simulated second of reconnect.
 
 **Checkpoint US3 complete**: opening two browsers shows real-time sync; the User Story 3 "Independent Test" in spec.md passes end-to-end.
 

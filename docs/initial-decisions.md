@@ -19,6 +19,7 @@ migrations, testing), see [`data-access-strategy.md`](./data-access-strategy.md)
 | Testing helpers  | `github.com/stretchr/testify`          | Assertions + suites.               |
 | Integration DB   | `github.com/testcontainers/testcontainers-go` | Real Postgres per test suite. |
 | Logging          | `log/slog` (stdlib)                    | Structured, zero extra deps.       |
+| UUID             | `github.com/google/uuid`               | RFC-4122 v4 via `crypto/rand`; FR-019 requires a cryptographically secure RNG. |
 
 ## 1. Concurrency Strategy: PostgreSQL Row-Level Locking
 **Choice**: `SELECT ... FOR UPDATE` inside a transaction, plus a `CHECK (available_stock >= 0)` constraint as a safety net.

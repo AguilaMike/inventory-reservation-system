@@ -53,7 +53,7 @@ A held quantity of an item for a fixed 60-second window.
 
 | Field               | Type                                   | Required | Notes |
 |---------------------|----------------------------------------|----------|-------|
-| `id`                | UUID v4 (cryptographically random)     | yes      | Primary key AND implicit bearer token (FR-019). |
+| `id`                | UUID v4 (cryptographically random)     | yes      | Primary key AND implicit bearer credential (FR-019). |
 | `reservation_code`  | bigint (generated identity, monotonic) | yes      | Display only; rendered as `#RES-NNN` (FR-020). |
 | `item_id`           | UUID                                   | yes      | FK → `items.id`. |
 | `quantity`          | int > 0                                | yes      | Immutable once set. |
@@ -230,20 +230,35 @@ multiple transactions per tick.
 ### 3.4 List Inventory (`GET /items`) — read-only
 
 ```text
-items := ItemRepo.List(ctx)  // SELECT id, name, total_stock, reserved_stock, ...
+items := ItemRepo.List(ctx)
+// SELECT i.id, i.name, i.total_stock,
+//        COALESCE((SELECT SUM(r.quantity)::INT
+//                  FROM reservations r
+//                  WHERE r.item_id = i.id
+//                    AND r.status = 'active'
+//                    AND r.expires_at > NOW()), 0) AS reserved_stock,
+//        i.created_at, i.updated_at
+// FROM items i
+// ORDER BY i.name;
 ```
 
-Read-only queries do not open a transaction. Lazy expiration applies *inside*
-the read by computing the effective `reserved_stock` as
-`total_stock - (sum of active reservations whose expires_at > NOW())`.
+Read-only queries do not open a transaction. **Lazy expiration is mandatory**
+(Constitution Technical Standards "TTL evaluation", `research.md` R-06,
+spec.md FR-012): the read computes the effective `reserved_stock` as
+`total_stock - SUM(quantity OF active reservations WHERE expires_at > NOW())`
+on the fly, bypassing the persisted `items.reserved_stock` column. This is
+what guarantees that clients reading the inventory after a 60 s deadline see
+the returned stock **before** the 5 s tick runs — i.e., FR-012's
+"clients reading the inventory after the deadline see the returned stock
+even before the reclaim tick runs" clause.
 
-In practice we keep the persisted `reserved_stock` authoritative and rely on
-the 5 s tick to converge it; reads only need to be honest about
-recently-expired rows, and the tick is fast enough that we accept a `<= 5s`
-window of "reserved_stock slightly stale" — which is exactly the SLA in FR-012.
-
-(If we ever needed sub-second read accuracy we would change the query to join
-on active reservations with `expires_at > NOW()`; that change is reversible.)
+The write path (Reserve, Release) continues to read the persisted
+`items.reserved_stock` under `FOR UPDATE`; the 5 s tick converges the
+persisted value into agreement with the effective value within FR-012's
+5 s window. A transient gap where the read suggests more available than
+the write path can grant is acceptable in the flash-sale model: the write
+returns `409 insufficient_stock` with the current available count, and
+the client surfaces the "Item Taken" toast (SC-006, Edge Case 1).
 
 ---
 

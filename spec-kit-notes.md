@@ -21,8 +21,8 @@ Required by the challenge submission artifacts.
 | Clarify          | `/speckit.clarify`       | spec.md Clarifications + FR-019..FR-022                    | done     |
 | Plan             | `/speckit.plan`          | plan.md + research.md + data-model.md + contracts/ + quickstart.md | done     |
 | Tasks            | `/speckit.tasks`         | `specs/001-reservation-system/tasks.md` (79 tasks, 6 phases)       | done     |
-| Analyze          | `/speckit.analyze`       | consistency report                                                 | next     |
-| Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/                       | pending  |
+| Analyze          | `/speckit.analyze`       | 4 passes; 12 findings closed; 0 open (CRITICAL → LOW)              | done     |
+| Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/                               | next     |
 
 ## Assumptions
 
@@ -60,6 +60,33 @@ was decided when the challenge was ambiguous.)
 - 2026-05-28 — /speckit-plan — logger library confirmed as `log/slog` (stdlib)
   in `research.md` R-10. Reason: this is where the deferred FR-021 decision
   was supposed to land; no surprise vs. `docs/initial-decisions.md` §0.
+- 2026-05-28 — /speckit-analyze pass 1 — caught a constitution violation:
+  `data-model.md §3.4` was opting out of the lazy filter on inventory reads
+  (would have produced up to 5 s of stale `reserved_stock`), contradicting
+  Constitution "TTL evaluation" and FR-012. Rewrote §3.4 to mandate the
+  lazy filter via a correlated `SUM(quantity)` subquery; updated T030 to
+  implement it and T042 to test it. Asymmetry between read and write
+  paths now documented explicitly.
+- 2026-05-28 — /speckit-analyze pass 1 — added structured-log
+  instrumentation (FR-021, `research.md` R-10) as sub-bullets on T034,
+  T035, T055 with a fixed event-name vocabulary (`idempotency.hit/miss/
+  conflict`, `lock.acquired`, `stock.updated`, `reservation.created/
+  expired/released`, `release.short_circuit`, `broadcast.published`).
+- 2026-05-28 — /speckit-analyze pass 1 — T025 now pins UUID v4 generation
+  to `uuid.NewRandom()` from `github.com/google/uuid`; `docs/initial-
+  decisions.md §0` adds the library to the pre-approved stack.
+- 2026-05-28 — /speckit-analyze pass 2 — T072 expanded with a Vitest
+  reconnect-resync test covering SC-007 end-to-end (1 s budget),
+  closing the only remaining buildable Success Criterion gap.
+- 2026-05-28 — /speckit-analyze pass 4 — relocated `NoopBroadcaster` from
+  `infrastructure/ws/` to a dedicated `infrastructure/broadcaster/`
+  subdirectory; updated plan.md project tree (added `broadcaster/`,
+  `logging/`, `testutil/`, and `http/errors.go`) to match the paths the
+  tasks actually use. Standardized "implicit bearer credential"
+  terminology across `spec.md`, `data-model.md`, and `openapi.yaml`.
+  Documented FR-018's 404 path as a structural (sentinel + mapper)
+  wontfix in the `tasks.md` header so future analyze passes don't
+  re-flag it.
 
 ## Time Log
 
