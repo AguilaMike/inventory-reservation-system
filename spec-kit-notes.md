@@ -12,17 +12,17 @@ Required by the challenge submission artifacts.
 
 ## SpecKit Commands Used
 
-| Phase            | Command                  | Artifact                                  | Status   |
-| ---------------- | ------------------------ | ----------------------------------------- | -------- |
-| Foundations      | (manual)                 | `docs/*.md`, `CLAUDE.md`, `.gitignore`    | done     |
-| EOL policy       | (manual)                 | `.gitattributes`                          | done     |
-| Constitution     | `/speckit.constitution`  | `.specify/memory/constitution.md` v1.0.0  | done     |
-| Specify          | `/speckit.specify`       | `specs/001-reservation-system/spec.md`    | done     |
-| Clarify          | `/speckit.clarify`       | spec.md Clarifications + FR-019..FR-022   | done     |
-| Plan             | `/speckit.plan`          | `specs/001-reservation-system/plan.md`    | next     |
-| Tasks            | `/speckit.tasks`         | `specs/001-reservation/tasks.md`          | pending  |
-| Analyze          | `/speckit.analyze`       | consistency report                        | pending  |
-| Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/      | pending  |
+| Phase            | Command                  | Artifact                                                   | Status   |
+| ---------------- | ------------------------ | ---------------------------------------------------------- | -------- |
+| Foundations      | (manual)                 | `docs/*.md`, `CLAUDE.md`, `.gitignore`                     | done     |
+| EOL policy       | (manual)                 | `.gitattributes`                                           | done     |
+| Constitution     | `/speckit.constitution`  | `.specify/memory/constitution.md` v1.0.0                   | done     |
+| Specify          | `/speckit.specify`       | `specs/001-reservation-system/spec.md`                     | done     |
+| Clarify          | `/speckit.clarify`       | spec.md Clarifications + FR-019..FR-022                    | done     |
+| Plan             | `/speckit.plan`          | plan.md + research.md + data-model.md + contracts/ + quickstart.md | done     |
+| Tasks            | `/speckit.tasks`         | `specs/001-reservation-system/tasks.md`                    | next     |
+| Analyze          | `/speckit.analyze`       | consistency report                                         | pending  |
+| Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/                       | pending  |
 
 ## Assumptions
 
@@ -52,6 +52,14 @@ was decided when the challenge was ambiguous.)
   Clarifications Q3 answer during validation; rewrote to defer logger library
   choice to plan.md. Reason: the spec must remain technology-agnostic
   (Constitution Principle VII).
+- 2026-05-28 — /speckit-plan — added `reservation_code` as a separate
+  `0002_reservation_code.up.sql` migration instead of editing `0001_init.up.sql`
+  in place. Reason: keep the spec→plan→tasks audit trail honest; the column
+  arrived during /speckit.clarify after `0001_init.up.sql` was already
+  designed in `docs/data-access-strategy.md`.
+- 2026-05-28 — /speckit-plan — logger library confirmed as `log/slog` (stdlib)
+  in `research.md` R-10. Reason: this is where the deferred FR-021 decision
+  was supposed to land; no surprise vs. `docs/initial-decisions.md` §0.
 
 ## Time Log
 

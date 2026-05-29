@@ -56,3 +56,18 @@ See `docs/sdd-workflow.md` for the strict phase order.
 - `docs/initial-decisions.md`: Pre-approved technical decisions
 - `docs/data-access-strategy.md`: Persistence layer design (pgx, repos, UoW, schema, migrations, tests)
 - `docs/visual-reference.png`: UI mockup extracted from the challenge PDF
+
+<!-- SPECKIT START -->
+## Active SpecKit Feature
+
+- **Branch**: `001-reservation-system`
+- **Spec**: `specs/001-reservation-system/spec.md`
+- **Plan**: `specs/001-reservation-system/plan.md`
+- **Research**: `specs/001-reservation-system/research.md`
+- **Data Model**: `specs/001-reservation-system/data-model.md`
+- **API Contract**: `specs/001-reservation-system/contracts/openapi.yaml`
+- **Quickstart**: `specs/001-reservation-system/quickstart.md`
+
+Read the plan first for any implementation question; it links downward to the
+contract and data-model artifacts.
+<!-- SPECKIT END -->
