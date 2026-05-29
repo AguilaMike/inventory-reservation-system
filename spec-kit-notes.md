@@ -20,8 +20,8 @@ Required by the challenge submission artifacts.
 | Specify          | `/speckit.specify`       | `specs/001-reservation-system/spec.md`                     | done     |
 | Clarify          | `/speckit.clarify`       | spec.md Clarifications + FR-019..FR-022                    | done     |
 | Plan             | `/speckit.plan`          | plan.md + research.md + data-model.md + contracts/ + quickstart.md | done     |
-| Tasks            | `/speckit.tasks`         | `specs/001-reservation-system/tasks.md`                    | next     |
-| Analyze          | `/speckit.analyze`       | consistency report                                         | pending  |
+| Tasks            | `/speckit.tasks`         | `specs/001-reservation-system/tasks.md` (79 tasks, 6 phases)       | done     |
+| Analyze          | `/speckit.analyze`       | consistency report                                                 | next     |
 | Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/                       | pending  |
 
 ## Assumptions
