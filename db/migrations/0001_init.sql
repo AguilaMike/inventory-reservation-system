@@ -1,4 +1,4 @@
--- 0001_init.sql — Reservation System initial schema.
+-- 0001_init.sql — Reservation System initial schema (DDL only).
 --
 -- File-naming convention: single file per migration with goose Up/Down
 -- directives below (this is goose's actual convention; the .up.sql /
@@ -11,6 +11,13 @@
 -- safety net that complements the application-level SELECT ... FOR
 -- UPDATE pessimistic lock — a logic bug in either layer cannot cause
 -- overselling because the other catches it).
+--
+-- Demo data lives in db/seed.sql and is applied AFTER migrations by
+-- cmd/api/main.go (T023) at server startup and by
+-- backend/internal/testutil/postgres.go (T022) in StartPostgres /
+-- TruncateAll. Keeping schema and data separate avoids duplicating
+-- the INSERT block in test helpers and lets the schema be reviewed
+-- as pure DDL.
 
 -- +goose Up
 
@@ -62,21 +69,7 @@ CREATE TABLE idempotency_keys (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Seed: six deterministic items matching the visual reference and
--- research.md R-15. UUIDs are fixed literals so demo recipes, tests,
--- and fixtures can reference them by value without a read-back step.
--- Running Shoes is seeded at zero so the dashboard shows the
--- "Out of Stock" state from first load. ON CONFLICT keeps the
--- migration idempotent on accidental re-apply (a defense-in-depth
--- belt-and-suspenders alongside goose's own version tracking).
-INSERT INTO items (id, name, total_stock) VALUES
-  ('11111111-1111-4111-8111-111111111111', 'Vintage Camera',   12),
-  ('22222222-2222-4222-8222-222222222222', 'Mechanical Watch',  8),
-  ('33333333-3333-4333-8333-333333333333', 'Acoustic Guitar',   5),
-  ('44444444-4444-4444-8444-444444444444', 'Smart Flask',      25),
-  ('55555555-5555-4555-8555-555555555555', 'Running Shoes',     0),
-  ('66666666-6666-4666-8666-666666666666', 'Gaming Mouse',     30)
-ON CONFLICT (id) DO NOTHING;
+-- Seed lives in db/seed.sql (see header comment).
 
 -- +goose Down
 

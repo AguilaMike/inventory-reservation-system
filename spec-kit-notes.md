@@ -128,6 +128,26 @@ was decided when the challenge was ambiguous.)
   `feedback_go_sealed_interface`. No other tasks touched —
   the type alias is backward-compatible with everything T013..T016
   already shipped.
+- 2026-05-30 — /speckit-implement T022 — split the demo seed out of
+  `db/migrations/0001_init.sql` into `db/seed.sql`. Reason: T022
+  proposed inlining the same six INSERT rows as a Go const string
+  inside `backend/internal/testutil/postgres.go` so `TruncateAll`
+  could re-seed between subtests. The user flagged this as a
+  serious code smell: SQL inside Go consts loses syntax
+  highlighting and lint, duplicates the migration's seed (drift
+  inevitable), and conflates "schema" with "data" inside the
+  migration. Restructure (Opción A from the review prompt):
+  migration becomes DDL-only; new `db/seed.sql` is the single
+  source of truth; both `cmd/api/main.go` (T023, future) and
+  `testutil` apply it after migrations via the same file. Lesson
+  saved to memory as `feedback_no_sql_in_go_const`. The change
+  edits an already-committed migration (T008 commit 56d2c39),
+  which technically violates "don't edit applied migrations" — but
+  we control every environment, the user explicitly approved a
+  clean restructure ("aun no empezamos a trabajar"), and the
+  alternative was permanent technical debt. Local Docker volume is
+  wiped as part of the fix so the dev DB matches the new
+  schema-only migration + separate seed.
 
 ## Time Log
 

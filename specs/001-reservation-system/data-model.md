@@ -357,16 +357,23 @@ CREATE TABLE idempotency_keys (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Seed (see research.md R-15)
-INSERT INTO items (id, name, total_stock) VALUES
-  ('11111111-1111-4111-8111-111111111111', 'Vintage Camera',   12),
-  ('22222222-2222-4222-8222-222222222222', 'Mechanical Watch',  8),
-  ('33333333-3333-4333-8333-333333333333', 'Acoustic Guitar',   5),
-  ('44444444-4444-4444-8444-444444444444', 'Smart Flask',      25),
-  ('55555555-5555-4555-8555-555555555555', 'Running Shoes',     0),
-  ('66666666-6666-4666-8666-666666666666', 'Gaming Mouse',     30)
-ON CONFLICT (id) DO NOTHING;
+-- (Seed data lives in db/seed.sql — see note below the code block.)
 ```
+
+The six-item demo seed (research.md R-15) is **not** part of the
+migration. It lives in `db/seed.sql` and is applied separately,
+AFTER migrations, by:
+
+- `cmd/api/main.go` (T023) at server startup.
+- `backend/internal/testutil/postgres.go` (T022) in `StartPostgres`
+  after migrations, and again in `TruncateAll` between subtests.
+
+`ON CONFLICT (id) DO NOTHING` in `db/seed.sql` makes the apply
+idempotent — both consumers can re-run it without duplicate-key
+errors. Keeping schema and data separate avoids duplicating the
+INSERT block in Go test helpers (see spec-kit-notes.md
+"Refinements / Pivots" 2026-05-30 for the discovery) and lets the
+schema be reviewed as pure DDL.
 
 ```sql
 -- 0002_reservation_code.sql (Up block; Down drops the column)
