@@ -95,6 +95,22 @@ was decided when the challenge was ambiguous.)
   Phase 6 so the Dockerfiles wrap around a known-working native
   stack rather than being designed before the code exists. Net
   effect: 79 → 80 tasks; no existing task renumbered.
+- 2026-05-30 — /speckit-implement T009 — switched migration files
+  from `XXX.up.sql` / `XXX.down.sql` to goose's actual single-file
+  convention (`XXX.sql` with `-- +goose Up` / `-- +goose Down`
+  directives inline). Reason: discovered during T009 verification
+  when installing goose CLI for the first time — goose panicked
+  with `duplicate version 1 detected` because it parses each file
+  separately and the split format is from `golang-migrate/migrate`,
+  not goose. Three sister commits land the fix: (a) `fix(db): adopt
+  goose single-file annotation format` renames 0001 and rewrites
+  with directives; (b) `fix(docs): correct migration file-naming
+  convention` updates `docs/data-access-strategy.md §6`, `tasks.md`
+  T008/T009 wording, `research.md` R-09/R-15 file references, and
+  this pivot entry; (c) the actual T009 commit creates
+  `0002_reservation_code.sql` directly in the correct format.
+  Lesson saved to assistant memory as `feedback_use_real_tooling`:
+  install the real tool from day one for verification.
 
 ## Time Log
 

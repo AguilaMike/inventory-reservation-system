@@ -233,7 +233,7 @@ catches non-deterministic failures.
 
 **Decision**: Add a `reservation_code BIGINT GENERATED ALWAYS AS IDENTITY`
 column to `reservations` (PostgreSQL 10+ syntax), unique and monotonic. The
-column ships in migration `0002_reservation_code.up.sql`. The UUID `id` remains
+column ships in migration `0002_reservation_code.sql`. The UUID `id` remains
 the primary key and the implicit bearer credential for `DELETE`; the
 `reservation_code` is *display only*, surfaced in API responses as the integer
 and rendered by the UI as `#RES-<code>`.
@@ -415,7 +415,7 @@ Story 2 mentions explicitly).
 ## R-15 — Seed data
 
 **Decision**: Six items shipped as a SQL `INSERT ... ON CONFLICT DO NOTHING`
-inside migration `0001_init.up.sql`, matching the visual reference and the
+inside migration `0001_init.sql`, matching the visual reference and the
 spec's Assumptions list. Names, total stock, and initial reserved values:
 
 | Name             | total_stock | initial reserved_stock |

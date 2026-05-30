@@ -177,10 +177,8 @@ backend/
 
 db/
 └── migrations/
-    ├── 0001_init.up.sql             # items, reservations, idempotency_keys + indexes + CHECKs
-    ├── 0001_init.down.sql
-    ├── 0002_reservation_code.up.sql # Adds reservation_code IDENTITY column (FR-020)
-    └── 0002_reservation_code.down.sql
+    ├── 0001_init.sql                # items, reservations, idempotency_keys + indexes + CHECKs (goose Up/Down inline)
+    └── 0002_reservation_code.sql    # Adds reservation_code IDENTITY column (FR-020)
 
 contracts/
 └── openapi.yaml                     # Authoritative REST contract (FR-014)

@@ -107,8 +107,11 @@ empty by the end of the project, it is removed before submission.
 - Dual API: CLI for local dev (`goose up`) AND embeddable Go API. The embedded API
   lets us run migrations from `main.go` at startup and from integration tests
   (testcontainers) without shelling out to a binary.
-- SQL files (`0001_init.up.sql` / `.down.sql`) match the "no ORM" constraint and
-  keep schema changes reviewable line-by-line.
+- SQL files (`0001_init.sql` with goose `-- +goose Up` / `-- +goose Down`
+  directives) match the "no ORM" constraint and keep schema changes
+  reviewable line-by-line. (Convention discovered during T009 verification
+  — see `spec-kit-notes.md` 2026-05-30; goose does not support the
+  `.up.sql` / `.down.sql` split that `golang-migrate/migrate` uses.)
 - Lighter footprint than `golang-migrate/migrate` for embedding.
 
 ## 9. Persistence Pattern: Repository + Unit of Work

@@ -315,12 +315,13 @@ fakes / in-memory implementations; `cmd/api/main.go` injects the real ones.
 
 ## 5. Database Schema
 
-The full DDL ships in `db/migrations/0001_init.up.sql` and
-`db/migrations/0002_reservation_code.up.sql`. The shape is locked here so
-the migration file and the OpenAPI contract stay in sync.
+The full DDL ships in `db/migrations/0001_init.sql` and
+`db/migrations/0002_reservation_code.sql` (single-file goose convention
+with `-- +goose Up` / `-- +goose Down` directives). The shape is locked
+here so the migration file and the OpenAPI contract stay in sync.
 
 ```sql
--- 0001_init.up.sql
+-- 0001_init.sql (excerpt of the Up block; full file also has a `-- +goose Down` half)
 CREATE TABLE items (
   id              UUID PRIMARY KEY,
   name            TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
@@ -368,14 +369,14 @@ ON CONFLICT (id) DO NOTHING;
 ```
 
 ```sql
--- 0002_reservation_code.up.sql
+-- 0002_reservation_code.sql (Up block; Down drops the column)
 ALTER TABLE reservations
   ADD COLUMN reservation_code BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE;
 ```
 
 **Why the `reservation_code` is in a separate migration**: it's an FR-020
 addition that arrived during `/speckit.clarify`. Keeping the original
-`0001_init.up.sql` intact preserves the "spec before plan" audit trail in Git.
+`0001_init.sql` intact preserves the "spec before plan" audit trail in Git.
 
 ---
 

@@ -70,8 +70,8 @@ and the health endpoints — none of which belong to a single user story.
 
 **⚠️ CRITICAL**: No user story work begins until this phase is complete.
 
-- [ ] T008 Write `db/migrations/0001_init.up.sql` (and `.down.sql`): the `items`, `reservations`, and `idempotency_keys` tables with all `CHECK` constraints, the two partial indexes on `reservations`, and the deterministic six-item seed exactly as listed in `data-model.md §5`.
-- [ ] T009 [P] Write `db/migrations/0002_reservation_code.up.sql` (and `.down.sql`) adding `reservation_code BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE` to `reservations` (see `research.md` R-09).
+- [ ] T008 Write `db/migrations/0001_init.sql` with goose `-- +goose Up` / `-- +goose Down` directives inline (single-file convention; the `XXX.up.sql` / `XXX.down.sql` split is `golang-migrate/migrate` and panics under goose). Up creates the `items`, `reservations`, and `idempotency_keys` tables with all `CHECK` constraints, the two partial indexes on `reservations`, and the deterministic six-item seed exactly as listed in `data-model.md §5`. Down drops the three tables in FK-reverse order.
+- [ ] T009 [P] Write `db/migrations/0002_reservation_code.sql` (same single-file goose convention) adding `reservation_code BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE` to `reservations` (see `research.md` R-09); Down drops the column.
 - [ ] T010 Implement the pgx connection pool factory in `backend/internal/infrastructure/postgres/pool.go`: reads `DATABASE_URL`, `DB_MAX_CONNS`, `DB_MIN_CONNS`, `DB_MAX_CONN_LIFETIME` from the environment with the defaults from `docs/data-access-strategy.md §9`.
 - [ ] T011 [P] Implement the structured logger factory in `backend/internal/infrastructure/logging/logger.go`: `slog.NewJSONHandler(os.Stdout, ...)`, level controlled by `LOG_LEVEL`, ISO-8601 timestamps, default attrs (`service`, `version`). Matches the envelope in `research.md` R-10.
 - [ ] T012 [P] Declare sentinel domain errors in `backend/internal/domain/errors.go`: the nine values listed in `data-model.md §2` (`ErrItemNotFound`, `ErrReservationNotFound`, `ErrInvalidQuantity`, `ErrInvalidPayload`, `ErrInsufficientStock`, `ErrIdempotencyConflict`, `ErrMissingIdempotencyKey`, `ErrInvalidIdempotencyKey`, `ErrInvariantViolation`). No methods; just typed sentinel errors.
@@ -253,8 +253,8 @@ the last unit in window A, verify window B updates to "Out of Stock" within
 
 ### Task-Level Dependencies (key examples)
 
-- T008 (`0001_init.up.sql`) blocks every Postgres adapter (T017, T030, T031, T032) and every integration test.
-- T009 (`0002_reservation_code.up.sql`) blocks T031 (`ReservationRepository.Insert` reads back the generated code) and the DTO in T037.
+- T008 (`0001_init.sql`) blocks every Postgres adapter (T017, T030, T031, T032) and every integration test.
+- T009 (`0002_reservation_code.sql`) blocks T031 (`ReservationRepository.Insert` reads back the generated code) and the DTO in T037.
 - T010 (pool) blocks T017 (UoW), T021 (`/readyz`), T022 (testutil), T023 (main), and every integration test.
 - T013 + T014 + T015 + T016 (ports) block T017 (UoW), T030–T032 (repos), T034–T036 (use cases). They can run in parallel with each other.
 - T024–T026 (domain entities) block their unit tests (T027–T029) and the use cases (T034–T036).
