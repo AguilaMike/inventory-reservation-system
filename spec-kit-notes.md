@@ -20,7 +20,7 @@ Required by the challenge submission artifacts.
 | Specify          | `/speckit.specify`       | `specs/001-reservation-system/spec.md`                     | done     |
 | Clarify          | `/speckit.clarify`       | spec.md Clarifications + FR-019..FR-022                    | done     |
 | Plan             | `/speckit.plan`          | plan.md + research.md + data-model.md + contracts/ + quickstart.md | done     |
-| Tasks            | `/speckit.tasks`         | `specs/001-reservation-system/tasks.md` (79 tasks, 6 phases)       | done     |
+| Tasks            | `/speckit.tasks`         | `specs/001-reservation-system/tasks.md` (80 tasks, 6 phases — T080 added by an Implement-phase pivot, see Refinements) | done     |
 | Analyze          | `/speckit.analyze`       | 4 passes; 12 findings closed; 0 open (CRITICAL → LOW)              | done     |
 | Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/                               | next     |
 
@@ -87,6 +87,14 @@ was decided when the challenge was ambiguous.)
   Documented FR-018's 404 path as a structural (sentinel + mapper)
   wontfix in the `tasks.md` header so future analyze passes don't
   re-flag it.
+- 2026-05-29 — /speckit-implement T004 — added T080 to tasks.md
+  ("Dockerize the full stack"). Reason: T004 was scoped Postgres-only
+  to keep dev iteration fast and `go test ./... -race -count=10` on
+  the host, but the user wants the reviewer to launch the project
+  with a single `docker compose up`. T080 lands at the very end of
+  Phase 6 so the Dockerfiles wrap around a known-working native
+  stack rather than being designed before the code exists. Net
+  effect: 79 → 80 tasks; no existing task renumbered.
 
 ## Time Log
 
