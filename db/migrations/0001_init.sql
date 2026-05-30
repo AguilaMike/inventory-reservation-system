@@ -1,14 +1,18 @@
--- 0001_init.up.sql — Reservation System initial schema.
+-- 0001_init.sql — Reservation System initial schema.
 --
--- Creates the three core tables described in data-model.md §5 with every
--- CHECK constraint Constitution Principle II depends on (the
--- `reserved_stock <= total_stock` invariant is the database-level safety
--- net that complements the application-level `SELECT ... FOR UPDATE`
--- pessimistic lock — a logic bug in either layer cannot cause overselling
--- because the other catches it).
+-- File-naming convention: single file per migration with goose Up/Down
+-- directives below (this is goose's actual convention; the .up.sql /
+-- .down.sql split is from golang-migrate/migrate, not goose). See
+-- spec-kit-notes.md "Refinements / Pivots" 2026-05-30 for the discovery.
 --
--- File-naming convention: split files (XXX_name.up.sql / .down.sql) per
--- data-access-strategy.md §6. Goose detects direction from the suffix.
+-- Creates the three core tables described in data-model.md section 5
+-- with every CHECK constraint Constitution Principle II depends on
+-- (the reserved_stock <= total_stock invariant is the database-level
+-- safety net that complements the application-level SELECT ... FOR
+-- UPDATE pessimistic lock — a logic bug in either layer cannot cause
+-- overselling because the other catches it).
+
+-- +goose Up
 
 -- Items: stockable products, seeded at migration time. Immutable for the
 -- scope of this feature (no admin endpoints to create/edit/delete).
@@ -63,7 +67,8 @@ CREATE TABLE idempotency_keys (
 -- and fixtures can reference them by value without a read-back step.
 -- Running Shoes is seeded at zero so the dashboard shows the
 -- "Out of Stock" state from first load. ON CONFLICT keeps the
--- migration idempotent on accidental re-apply.
+-- migration idempotent on accidental re-apply (a defense-in-depth
+-- belt-and-suspenders alongside goose's own version tracking).
 INSERT INTO items (id, name, total_stock) VALUES
   ('11111111-1111-4111-8111-111111111111', 'Vintage Camera',   12),
   ('22222222-2222-4222-8222-222222222222', 'Mechanical Watch',  8),
@@ -72,3 +77,11 @@ INSERT INTO items (id, name, total_stock) VALUES
   ('55555555-5555-4555-8555-555555555555', 'Running Shoes',     0),
   ('66666666-6666-4666-8666-666666666666', 'Gaming Mouse',     30)
 ON CONFLICT (id) DO NOTHING;
+
+-- +goose Down
+
+-- DROP order is FK-reverse: idempotency_keys -> reservations -> items.
+-- Partial indexes drop automatically with their owning table.
+DROP TABLE IF EXISTS idempotency_keys;
+DROP TABLE IF EXISTS reservations;
+DROP TABLE IF EXISTS items;
