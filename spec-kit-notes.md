@@ -111,6 +111,23 @@ was decided when the challenge was ambiguous.)
   `0002_reservation_code.sql` directly in the correct format.
   Lesson saved to assistant memory as `feedback_use_real_tooling`:
   install the real tool from day one for verification.
+- 2026-05-30 — /speckit-implement T017 — relaxed `ports.Tx` from a
+  sealed `interface { isTx() }` to a plain `type Tx = any` alias.
+  Reason: Go's unexported-method sealing is package-scoped — a
+  marker method `isTx()` declared on a struct in
+  infrastructure/postgres/ does not satisfy the `ports.Tx`
+  interface because the two methods belong to different packages
+  from the type system's perspective. The build broke as soon as
+  T017 tried to wire the postgres adapter. The pragmatic Go answer
+  for an opaque cross-package handle is `any` plus runtime type
+  assertion in the adapter (toPgxTx helper in
+  infrastructure/postgres/unit_of_work.go). The change is faithful
+  to data-model.md §4 (which originally said `interface { /*
+  abstracts pgx.Tx */ }` without a method); the marker was my
+  interpretation in T013. Lesson saved to memory as
+  `feedback_go_sealed_interface`. No other tasks touched —
+  the type alias is backward-compatible with everything T013..T016
+  already shipped.
 
 ## Time Log
 

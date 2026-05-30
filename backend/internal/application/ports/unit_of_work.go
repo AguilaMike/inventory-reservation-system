@@ -10,17 +10,20 @@ package ports
 import "context"
 
 // Tx is the opaque transactional handle threaded through repository
-// methods that mutate state. The marker method `isTx` is unexported
-// so only adapters living in this module's infrastructure/postgres/
-// (T017) can satisfy the interface — preventing accidental
-// satisfaction by zero-value types from outside the module.
+// methods that mutate state. The concrete type is private to the
+// infrastructure adapter that produces it (infrastructure/postgres/
+// passes a pgx.Tx); callers MUST only forward the value they receive
+// from UnitOfWork.Do, never construct or inspect it.
 //
-// Use cases never construct or unwrap a Tx; they only forward the
-// one their UnitOfWork.Do callback receives. The adapter type-asserts
-// to extract the underlying pgx.Tx when issuing queries.
-type Tx interface {
-	isTx()
-}
+// Why `any` and not a sealed interface: Go's unexported-method
+// sealing is package-scoped — a marker like `isTx()` cannot be
+// satisfied by a type in a different package, so the moment the
+// adapter ships from infrastructure/postgres/ the build breaks.
+// The pragmatic Go answer is an opaque alias plus a runtime type
+// assertion in the adapter (see toPgxTx in infrastructure/postgres/
+// unit_of_work.go). See spec-kit-notes.md "Refinements / Pivots"
+// 2026-05-30 for the discovery during T017.
+type Tx = any
 
 // UnitOfWork wraps a single business operation in one PostgreSQL
 // transaction. Use-case constructors receive a UnitOfWork via
