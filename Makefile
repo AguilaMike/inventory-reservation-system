@@ -18,14 +18,12 @@ bootstrap:
 	cd frontend && npm ci
 
 # Start the local Postgres container in the background.
-# Wired by T004 (docker-compose.yml at repo root).
 up:
-	@echo "TODO[T004]: docker compose up -d (compose file not yet created)"
+	docker compose up -d
 
-# Stop and remove the local Postgres container.
-# Wired by T004.
+# Stop and remove the local Postgres container (the named volume persists).
 down:
-	@echo "TODO[T004]: docker compose down (compose file not yet created)"
+	docker compose down
 
 # Apply database migrations. Wired by T010 (pool) + T023 (composition root
 # embedding the goose Go API and running db/migrations/ at startup).
