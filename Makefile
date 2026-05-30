@@ -49,10 +49,14 @@ test-race:
 
 # Lint the OpenAPI contract AND check the spec-snapshot vs the repo-root
 # copy do not drift (Constitution Technical Standards: OpenAPI is source
-# of truth, drift is a blocker). Wired by T007 (root-copy creation) and
-# T074 (schema linter selection).
+# of truth, drift is a blocker). T007 wires the existence + drift check;
+# T074 will plug in a real schema linter on top.
 openapi-lint:
-	@echo "TODO[T007]: verify contracts/openapi.yaml exists and matches spec snapshot"
+	@test -f contracts/openapi.yaml \
+		|| (echo "contracts/openapi.yaml missing"; exit 1)
+	@diff -q contracts/openapi.yaml specs/001-reservation-system/contracts/openapi.yaml \
+		|| (echo "OpenAPI drift detected between repo-root copy and spec snapshot"; exit 1)
+	@echo "openapi.yaml exists and matches spec snapshot"
 	@echo "TODO[T074]: plug in redocly/openapi-cli or equivalent for schema lint"
 
 # Sweep build artifacts. `rm -rf` and `rm -f` are no-ops on missing paths,
