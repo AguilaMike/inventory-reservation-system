@@ -9,7 +9,7 @@
 # Targets mirror the developer commands documented in
 # specs/001-reservation-system/quickstart.md §3 and §5.
 
-.PHONY: bootstrap up down migrate run test test-race openapi-lint clean
+.PHONY: bootstrap up down migrate run test test-race cover cover-html openapi-lint clean
 
 # Install backend and frontend dependencies. Idempotent.
 # Backend deps land in T001 (go.mod); frontend deps in T002 (package*.json).
@@ -62,6 +62,18 @@ test:
 test-race:
 	cd backend && go test ./... -race -count=10
 
+# Backend coverage: writes the profile to backend/coverage.out and prints
+# a per-function breakdown (the final `total:` line is the headline number).
+# data-model.md §7 holds the domain/ package to 100% branch coverage.
+cover:
+	cd backend && go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+
+# Same profile, rendered as a navigable HTML report at backend/coverage.html.
+# Open it in a browser to see line-by-line hit/miss highlighting.
+cover-html: cover
+	cd backend && go tool cover -html=coverage.out -o coverage.html
+	@echo "report written to backend/coverage.html"
+
 # Lint the OpenAPI contract AND check the spec-snapshot vs the repo-root
 # copy do not drift (Constitution Technical Standards: OpenAPI is source
 # of truth, drift is a blocker). T007 wires the existence + drift check;
@@ -79,4 +91,4 @@ openapi-lint:
 # phases produce them.
 clean:
 	rm -rf frontend/dist frontend/.vite frontend/coverage
-	rm -f backend/api backend/cmd/api/api coverage.out coverage.html
+	rm -f backend/api backend/cmd/api/api backend/coverage.out backend/coverage.html
