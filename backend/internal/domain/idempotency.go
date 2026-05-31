@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"time"
 
@@ -40,4 +42,43 @@ type IdempotencyRecord struct {
 	ReservationID *uuid.UUID
 
 	CreatedAt time.Time
+}
+
+// Matches reports whether otherHash is the canonical hash of the request
+// that originally produced this record (data-model.md §1.3). The Reserve
+// use case (T034) calls it to tell a replay (same key, same payload ->
+// return the stored response) from a conflict (same key, different
+// payload -> ErrIdempotencyConflict, FR-005).
+func (r *IdempotencyRecord) Matches(otherHash string) bool {
+	return r.RequestHash == otherHash
+}
+
+// CanonicalSHA256 returns the lowercase hex SHA-256 of payload after
+// canonicalizing it: every JSON object's keys are sorted lexicographically
+// and insignificant whitespace is dropped (data-model.md §1.3,
+// research.md R-07). Two requests that are semantically identical but
+// differ only in key order or whitespace therefore hash to the same value,
+// which is what lets a retried POST /reservations replay instead of
+// conflict (FR-004 / FR-005).
+//
+// Canonicalization works by unmarshaling into the empty interface and
+// re-marshaling: encoding/json emits map keys in sorted order and without
+// gratuitous whitespace, so a single round-trip is sufficient — nested
+// objects are normalized too. If payload is not valid JSON, the raw bytes
+// are hashed as-is; the handler (T040) rejects malformed bodies with
+// ErrInvalidPayload before this is reached on the happy path, so the
+// fallback only ever guards against a non-JSON replay probe and still
+// yields a stable, comparable digest.
+func CanonicalSHA256(payload []byte) string {
+	var canonical []byte
+	var v any
+	if err := json.Unmarshal(payload, &v); err != nil {
+		canonical = payload
+	} else if normalized, err := json.Marshal(v); err != nil {
+		canonical = payload
+	} else {
+		canonical = normalized
+	}
+	sum := sha256.Sum256(canonical)
+	return hex.EncodeToString(sum[:])
 }
