@@ -56,3 +56,35 @@ type Reservation struct {
 	// (stamped by T055 on the active -> released transition).
 	ReleasedAt *time.Time
 }
+
+// reservationTTL is the fixed 60 s hold window every reservation gets
+// (spec.md FR-008, data-model.md §1.2). It is not configurable in this
+// feature.
+const reservationTTL = 60 * time.Second
+
+// NewReservation builds an active reservation for qty units of itemID,
+// stamped at now (data-model.md §1.2).
+//
+// The ID is a UUID v4 from uuid.NewRandom, which reads from crypto/rand
+// — the cryptographically secure path FR-019 requires (the ID doubles
+// as the implicit bearer credential for DELETE). An RNG failure is
+// propagated, never swallowed.
+//
+// ExpiresAt is now + 60 s, Status is active, and ReservationCode is left
+// zero — it is populated by ReservationRepository.Insert (T031) from the
+// DB-issued GENERATED ALWAYS AS IDENTITY column. now is supplied by the
+// caller (the Clock port) so the value is deterministic under test.
+func NewReservation(itemID uuid.UUID, qty int, now time.Time) (*Reservation, error) {
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return nil, err
+	}
+	return &Reservation{
+		ID:        id,
+		ItemID:    itemID,
+		Quantity:  qty,
+		Status:    StatusActive,
+		ExpiresAt: now.Add(reservationTTL),
+		CreatedAt: now,
+	}, nil
+}
