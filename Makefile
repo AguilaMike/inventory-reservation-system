@@ -25,16 +25,31 @@ up:
 down:
 	docker compose down
 
-# Apply database migrations. Wired by T010 (pool) + T023 (composition root
-# embedding the goose Go API and running db/migrations/ at startup).
+# Apply database migrations via the goose CLI as a manual escape hatch.
+# This is schema-only; the server's startup path (`make run`) also
+# applies db/seed.sql AFTER migrations. Use this target when you want
+# to inspect schema state without launching the server.
+#
+# Requires goose CLI: go install github.com/pressly/goose/v3/cmd/goose@v3.27.1
+# Honors DATABASE_URL if exported; falls back to the local docker compose default.
 migrate:
-	@echo "TODO[T010+T023]: invoke goose against db/migrations/ using DATABASE_URL"
+	@command -v goose >/dev/null 2>&1 || { \
+		echo "goose CLI not installed. Run:"; \
+		echo "  go install github.com/pressly/goose/v3/cmd/goose@v3.27.1"; \
+		exit 1; \
+	}
+	goose -dir db/migrations postgres "$${DATABASE_URL:-postgres://reservation:reservation@localhost:5432/reservation?sslmode=disable}" up
 
 # Run the API server on $$HTTP_ADDR (default :8080).
-# Wired by T023 (composition root), extended by T041 (US1 wiring),
-# T057 (US2 wiring), T065 (US3 broadcaster swap).
+# The server bootstrap (cmd/api/main.go T023) applies db/migrations/
+# AND db/seed.sql at startup before listening, so `make migrate` is
+# strictly optional. Phase 3+ tasks (T041, T057, T065) extend the
+# composition root with business handlers and the WebSocket hub.
+#
+# DATABASE_URL falls back to the local docker compose default if not
+# set in the environment.
 run:
-	@echo "TODO[T023]: cd backend && go run ./cmd/api"
+	cd backend && DATABASE_URL="$${DATABASE_URL:-postgres://reservation:reservation@localhost:5432/reservation?sslmode=disable}" go run ./cmd/api
 
 # Backend tests, single pass, no race detector. Fast feedback loop.
 # Works today — Go module exists since T001 (empty packages are valid).
