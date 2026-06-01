@@ -3,6 +3,7 @@ package usecases
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -152,7 +153,13 @@ func (uc *ReserveItem) reserveTx(ctx context.Context, tx ports.Tx, cmd ReserveCo
 	uc.logEvent("lock.acquired", start, cmd, nil)
 
 	if err := item.Reserve(cmd.Quantity); err != nil {
-		return nil, err // ErrInvalidQuantity | ErrInsufficientStock
+		// Enrich insufficient_stock with the current available count so
+		// the handler can satisfy FR-007 without a second round-trip. The
+		// wrapper keeps errors.Is(err, domain.ErrInsufficientStock) true.
+		if errors.Is(err, domain.ErrInsufficientStock) {
+			return nil, NewServiceError(err).WithAvailableStock(item.AvailableStock())
+		}
+		return nil, err // ErrInvalidQuantity
 	}
 
 	// 3. Persist the reservation (reservation_code filled by Insert) and
