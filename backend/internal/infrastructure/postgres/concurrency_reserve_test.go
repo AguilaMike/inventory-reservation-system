@@ -204,3 +204,88 @@ func TestReserve_TenSlots_HundredRequests(t *testing.T) {
 		"SELECT count(*) FROM reservations WHERE item_id = $1", itemID).Scan(&count))
 	require.Equal(t, 10, count, "exactly ten reservations persisted")
 }
+
+// TestReserve_SameIdempotencyKey_Parallel is Constitution Principle II
+// concurrency test #3: two goroutines fire the SAME Idempotency-Key with
+// the SAME payload at the same time. One wins and inserts the reservation
+// + idempotency record; the other either replays the stored response or
+// blocks on the row lock and then replays. Both observers must see the
+// SAME reservation UUID and reservation_code, and the stock must decrement
+// exactly once (FR-004 / FR-005).
+func TestReserve_SameIdempotencyKey_Parallel(t *testing.T) {
+	pool := testutil.StartPostgres(t)
+	itemID := seedSingleItem(t, pool, 10)
+	uc := newReserveItem(pool)
+
+	const key = "shared-idempotency-key"
+	hash := domain.CanonicalSHA256([]byte(`{"item_id":"x","quantity":1}`))
+
+	type outcome struct {
+		body json.RawMessage
+		err  error
+	}
+	results := make([]outcome, 2)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			<-start
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			res, err := uc.Execute(ctx, usecases.ReserveCommand{
+				ItemID:         itemID,
+				Quantity:       1,
+				IdempotencyKey: key,
+				RequestHash:    hash,
+				RequestID:      "req-" + strconv.Itoa(n),
+			})
+			if err != nil {
+				results[n] = outcome{err: err}
+				return
+			}
+			results[n] = outcome{body: res.Body}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	// Both calls must succeed (no conflict — same payload).
+	require.NoError(t, results[0].err)
+	require.NoError(t, results[1].err)
+
+	// Both responses describe the SAME reservation.
+	id0, code0 := reservationIDAndCode(t, results[0].body)
+	id1, code1 := reservationIDAndCode(t, results[1].body)
+	require.Equal(t, id0, id1, "both responses must carry the same reservation UUID")
+	require.Equal(t, code0, code1, "both responses must carry the same reservation_code")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Stock decremented exactly once.
+	var reserved int
+	require.NoError(t, pool.QueryRow(ctx,
+		"SELECT reserved_stock FROM items WHERE id = $1", itemID).Scan(&reserved))
+	require.Equal(t, 1, reserved, "shared key must decrement stock exactly once")
+
+	// Exactly one reservation row exists.
+	var count int
+	require.NoError(t, pool.QueryRow(ctx,
+		"SELECT count(*) FROM reservations WHERE item_id = $1", itemID).Scan(&count))
+	require.Equal(t, 1, count, "exactly one reservation persisted for the shared key")
+}
+
+// reservationIDAndCode extracts the id and reservation_code from a
+// serialized reserve response body (serializeReservation's shape).
+func reservationIDAndCode(t *testing.T, body json.RawMessage) (string, int64) {
+	t.Helper()
+	var parsed struct {
+		ID              string `json:"id"`
+		ReservationCode int64  `json:"reservation_code"`
+	}
+	require.NoError(t, json.Unmarshal(body, &parsed), "body=%s", string(body))
+	require.NotEmpty(t, parsed.ID)
+	return parsed.ID, parsed.ReservationCode
+}
