@@ -1,9 +1,15 @@
-// App is the root component of the Reservation System frontend.
-// Phase 1 placeholder: subsequent tasks (T051..T054 for US1, T061 for US2,
-// T066..T069 for US3) replace this with the real inventory grid, sidebar,
-// countdown rows, toasts, and WebSocket-driven reactive store.
+// App is the root component of the Reservation System frontend. It renders
+// the inventory grid (T051); the reservation sidebar (T053) and the
+// WebSocket-driven reactive store (US3) are added by later tasks.
+import { InventoryGrid } from './components/InventoryGrid';
+
 function App() {
-  return <div>Reservation System — Phase 1 scaffold</div>;
+  return (
+    <main>
+      <h1>Atomic Inventory</h1>
+      <InventoryGrid />
+    </main>
+  );
 }
 
 export default App;
