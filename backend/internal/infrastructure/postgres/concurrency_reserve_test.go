@@ -138,3 +138,69 @@ func TestReserve_LastUnit_Concurrent(t *testing.T) {
 		"SELECT count(*) FROM reservations WHERE item_id = $1", itemID).Scan(&count))
 	require.Equal(t, 1, count, "exactly one reservation persisted")
 }
+
+// TestReserve_TenSlots_HundredRequests is Constitution Principle II
+// concurrency test #2 and the spec's flash-sale scenario: 100 goroutines
+// race for 10 units of one item. Exactly 10 succeed, 90 get
+// ErrInsufficientStock, the CHECK (reserved_stock <= total_stock) is never
+// violated, and the persisted reserved_stock lands at exactly 10.
+func TestReserve_TenSlots_HundredRequests(t *testing.T) {
+	pool := testutil.StartPostgres(t)
+	itemID := seedSingleItem(t, pool, 10)
+	uc := newReserveItem(pool)
+
+	const goroutines = 100
+	var (
+		wg     sync.WaitGroup
+		mu     sync.Mutex
+		ok     int
+		insuff int
+		other  []error
+	)
+
+	start := make(chan struct{})
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			<-start
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_, err := uc.Execute(ctx, usecases.ReserveCommand{
+				ItemID:         itemID,
+				Quantity:       1,
+				IdempotencyKey: "tenslots-" + strconv.Itoa(n),
+				RequestHash:    domain.CanonicalSHA256([]byte(`{"n":` + strconv.Itoa(n) + `}`)),
+				RequestID:      "req-" + strconv.Itoa(n),
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				ok++
+			case errors.Is(err, domain.ErrInsufficientStock):
+				insuff++
+			default:
+				other = append(other, err)
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	require.Empty(t, other, "unexpected errors: %v", other)
+	require.Equal(t, 10, ok, "exactly ten goroutines may reserve the ten units")
+	require.Equal(t, goroutines-10, insuff, "the other 90 must get ErrInsufficientStock")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var reserved int
+	require.NoError(t, pool.QueryRow(ctx,
+		"SELECT reserved_stock FROM items WHERE id = $1", itemID).Scan(&reserved))
+	require.Equal(t, 10, reserved, "reserved_stock must be exactly 10 — no oversell")
+
+	var count int
+	require.NoError(t, pool.QueryRow(ctx,
+		"SELECT count(*) FROM reservations WHERE item_id = $1", itemID).Scan(&count))
+	require.Equal(t, 10, count, "exactly ten reservations persisted")
+}
