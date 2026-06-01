@@ -98,9 +98,36 @@ func NewReserveItem(
 // broadcasts inventory.updated AFTER commit (never before — emitting an
 // event for state that might roll back would show clients fictional
 // stock, data-model.md §3.1).
+//
+// It retries the transaction once on domain.ErrIdempotencyKeyExists: when
+// two requests with the same key race, the loser's Find runs before the
+// winner commits, so its Store hits the primary key. On the retry the
+// loser's Find sees the committed record and replays — the idempotency
+// guarantee (FR-004 / FR-005). One retry is sufficient: the 23505 proves
+// the winner has committed, so the second Find cannot miss.
 func (uc *ReserveItem) Execute(ctx context.Context, cmd ReserveCommand) (*ReserveResult, error) {
 	start := uc.clock.Now()
 
+	result, err := uc.runOnce(ctx, cmd, start)
+	if errors.Is(err, domain.ErrIdempotencyKeyExists) {
+		uc.logEvent("idempotency.race_retry", start, cmd, nil)
+		result, err = uc.runOnce(ctx, cmd, start)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if !result.Replayed {
+		uc.broadcaster.Publish("inventory.updated", result.Item)
+		uc.logEvent("broadcast.published", start, cmd, &result.Reservation.ID)
+		uc.logEvent("reservation.created", start, cmd, &result.Reservation.ID)
+	}
+	return result, nil
+}
+
+// runOnce executes the reserve transaction a single time. A nil error
+// guarantees a non-nil result.
+func (uc *ReserveItem) runOnce(ctx context.Context, cmd ReserveCommand, start time.Time) (*ReserveResult, error) {
 	var result *ReserveResult
 	err := uc.uow.Do(ctx, func(tx ports.Tx) error {
 		r, txErr := uc.reserveTx(ctx, tx, cmd, start)
@@ -112,12 +139,6 @@ func (uc *ReserveItem) Execute(ctx context.Context, cmd ReserveCommand) (*Reserv
 	})
 	if err != nil {
 		return nil, err
-	}
-
-	if !result.Replayed {
-		uc.broadcaster.Publish("inventory.updated", result.Item)
-		uc.logEvent("broadcast.published", start, cmd, &result.Reservation.ID)
-		uc.logEvent("reservation.created", start, cmd, &result.Reservation.ID)
 	}
 	return result, nil
 }

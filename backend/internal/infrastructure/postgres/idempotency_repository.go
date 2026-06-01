@@ -7,10 +7,15 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/application/ports"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/domain"
 )
+
+// pgUniqueViolation is PostgreSQL's SQLSTATE for a unique/primary-key
+// constraint violation (Class 23 — Integrity Constraint Violation).
+const pgUniqueViolation = "23505"
 
 var (
 	//go:embed queries/idempotency_find.sql
@@ -76,6 +81,14 @@ func (r *IdempotencyRepository) Store(ctx context.Context, tx ports.Tx, record *
 		record.ReservationID,
 	)
 	if err != nil {
+		// A primary-key violation here means a concurrent request with
+		// the same key committed first (the row-lock race documented on
+		// the port). Translate it to the domain sentinel so the use case
+		// can retry-and-replay instead of surfacing a 500.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
+			return domain.ErrIdempotencyKeyExists
+		}
 		return fmt.Errorf("postgres: store idempotency record: %w", err)
 	}
 	return nil

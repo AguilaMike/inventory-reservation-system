@@ -61,4 +61,15 @@ var (
 	// errors; the mapper (T019) emits HTTP 500 `internal_error` and
 	// the handler logs at ERROR level so they surface in observability.
 	ErrInvariantViolation = errors.New("domain invariant violation")
+
+	// ErrIdempotencyKeyExists signals that a Store hit the primary-key
+	// unique constraint on idempotency_keys: a concurrent request with
+	// the SAME key already committed its record between this
+	// transaction's Find (which saw nothing) and its Store. This is NOT
+	// a client error — it is the row-lock race the IdempotencyRepository
+	// port documents. usecases.ReserveItem catches it and retries the
+	// transaction once, whose Find then sees the committed row and
+	// replays (FR-004 / FR-005). It is internal to the application layer
+	// and never reaches the HTTP error mapper.
+	ErrIdempotencyKeyExists = errors.New("idempotency key already exists")
 )
