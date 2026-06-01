@@ -1,0 +1,52 @@
+/* ReservationRow styling (T054), modeled on docs/visual-reference.png. */
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.label {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.code {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: #94a3b8;
+  letter-spacing: 0.03em;
+}
+
+.timer {
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #d97706;
+  line-height: 1.1;
+}
+
+.held {
+  font-size: 0.8125rem;
+  color: #475569;
+}
+
+/* Expiring: the visible counter hit 00:00. Dimmed + red to signal the
+   server will reclaim, without removing the row locally (R-14). */
+.expiring .timer {
+  color: #dc2626;
+}
+
+.expiring {
+  opacity: 0.7;
+}
