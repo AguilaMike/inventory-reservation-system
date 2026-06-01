@@ -289,3 +289,50 @@ func reservationIDAndCode(t *testing.T, body json.RawMessage) (string, int64) {
 	require.NotEmpty(t, parsed.ID)
 	return parsed.ID, parsed.ReservationCode
 }
+
+// TestReserve_DivergentPayload_Conflict covers spec.md Edge Case 3 /
+// FR-005: reusing an Idempotency-Key with a DIFFERENT payload (a different
+// request_hash) is a conflict, not a replay. The first call succeeds; the
+// second returns ErrIdempotencyConflict (mapped to 409), and the stock is
+// decremented only once — the conflicting call never reserves.
+func TestReserve_DivergentPayload_Conflict(t *testing.T) {
+	pool := testutil.StartPostgres(t)
+	itemID := seedSingleItem(t, pool, 10)
+	uc := newReserveItem(pool)
+
+	const key = "divergent-key"
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	// First call: succeeds and stores the idempotency record.
+	first, err := uc.Execute(ctx, usecases.ReserveCommand{
+		ItemID:         itemID,
+		Quantity:       1,
+		IdempotencyKey: key,
+		RequestHash:    domain.CanonicalSHA256([]byte(`{"quantity":1}`)),
+		RequestID:      "req-first",
+	})
+	require.NoError(t, err)
+	require.False(t, first.Replayed)
+
+	// Second call: SAME key, DIFFERENT payload -> conflict.
+	_, err = uc.Execute(ctx, usecases.ReserveCommand{
+		ItemID:         itemID,
+		Quantity:       2,
+		IdempotencyKey: key,
+		RequestHash:    domain.CanonicalSHA256([]byte(`{"quantity":2}`)),
+		RequestID:      "req-second",
+	})
+	require.ErrorIs(t, err, domain.ErrIdempotencyConflict)
+
+	// Stock moved exactly once (the conflicting call did not reserve).
+	var reserved int
+	require.NoError(t, pool.QueryRow(ctx,
+		"SELECT reserved_stock FROM items WHERE id = $1", itemID).Scan(&reserved))
+	require.Equal(t, 1, reserved, "conflicting call must not decrement stock")
+
+	var count int
+	require.NoError(t, pool.QueryRow(ctx,
+		"SELECT count(*) FROM reservations WHERE item_id = $1", itemID).Scan(&count))
+	require.Equal(t, 1, count, "only the first call's reservation persists")
+}
