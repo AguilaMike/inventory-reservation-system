@@ -70,14 +70,14 @@ func (r *IdempotencyRecord) Matches(otherHash string) bool {
 // fallback only ever guards against a non-JSON replay probe and still
 // yields a stable, comparable digest.
 func CanonicalSHA256(payload []byte) string {
-	var canonical []byte
+	canonical := payload
 	var v any
-	if err := json.Unmarshal(payload, &v); err != nil {
-		canonical = payload
-	} else if normalized, err := json.Marshal(v); err != nil {
-		canonical = payload
-	} else {
-		canonical = normalized
+	if json.Unmarshal(payload, &v) == nil {
+		// Re-marshaling a value decoded into `any` cannot fail: it holds
+		// only JSON-native types (objects, arrays, strings, numbers,
+		// bools, null), all of which encoding/json can serialize. The
+		// error is discarded for that reason.
+		canonical, _ = json.Marshal(v)
 	}
 	sum := sha256.Sum256(canonical)
 	return hex.EncodeToString(sum[:])
