@@ -1,0 +1,54 @@
+/* ReservationSidebar styling (T053), modeled on docs/visual-reference.png. */
+
+.sidebar {
+  width: 16rem;
+  flex-shrink: 0;
+  padding: 1rem;
+  background: #f1f5f9;
+  border-radius: 0.5rem;
+  align-self: flex-start;
+}
+
+.title {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.empty {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #64748b;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+}
+
+.code {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: #64748b;
+  letter-spacing: 0.03em;
+}
+
+.held {
+  font-size: 0.8125rem;
+  color: #475569;
+}
