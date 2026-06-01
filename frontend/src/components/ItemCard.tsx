@@ -32,7 +32,13 @@ export function ItemCard({ item, onReserved }: ItemCardProps) {
     setSubmitting(true);
     createReservation(item.id, quantity)
       .then((reservation) => {
-        append(reservation.id);
+        append({
+          id: reservation.id,
+          reservation_code: reservation.reservation_code,
+          item_id: reservation.item_id,
+          quantity: reservation.quantity,
+          expires_at: reservation.expires_at,
+        });
         onReserved();
       })
       .catch((err: unknown) => {
