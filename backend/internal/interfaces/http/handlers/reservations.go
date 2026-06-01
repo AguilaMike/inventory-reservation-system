@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	nethttp "net/http"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/application/usecases"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/domain"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/interfaces/http/dto"
@@ -69,5 +72,43 @@ func CreateReservation(uc ReserveExecutor, logger *slog.Logger) nethttp.HandlerF
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(result.Status)
 		_, _ = w.Write(result.Body)
+	}
+}
+
+// ReleaseExecutor is the slice of usecases.ReleaseReservation this handler
+// needs (accept-interfaces). The use case satisfies it; tests inject a fake.
+type ReleaseExecutor interface {
+	Execute(ctx context.Context, reservationID uuid.UUID, requestID string) (*usecases.ReleaseResult, error)
+}
+
+// ReleaseReservation returns the DELETE /reservations/{id} handler
+// (data-model.md §3.2). It parses the path UUID, delegates to the use case,
+// and maps the three release outcomes to 200 with a ReleaseResponse body
+// (released / already_released / already_expired, all no-error per FR-010).
+// A malformed UUID can never match a real reservation, so it maps to the
+// same 404 as a missing one (the bearer-credential model, FR-019).
+func ReleaseReservation(uc ReleaseExecutor, logger *slog.Logger) nethttp.HandlerFunc {
+	return func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, r, logger, domain.ErrReservationNotFound)
+			return
+		}
+
+		result, err := uc.Execute(r.Context(), id, middleware.RequestIDFromContext(r.Context()))
+		if err != nil {
+			writeError(w, r, logger, err) // ErrReservationNotFound -> 404
+			return
+		}
+
+		resp := dto.ReleaseResponse{
+			ID:         result.Reservation.ID,
+			ItemID:     result.Reservation.ItemID,
+			Status:     string(result.Status),
+			ReleasedAt: result.ReleasedAt,
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(nethttp.StatusOK)
+		_ = json.NewEncoder(w).Encode(resp)
 	}
 }
