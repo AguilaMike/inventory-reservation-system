@@ -143,12 +143,13 @@ func runServer(log *slog.Logger, pool *pgxpool.Pool) {
 	log.Info("server.stopped")
 }
 
-// wireBusinessRoutes builds the US1 use cases from the real adapters and
-// registers their routes. The shared dependencies (repositories, clock,
+// wireBusinessRoutes builds the US1/US2 use cases from the real adapters
+// and registers their routes. The shared dependencies (repositories, clock,
 // broadcaster) are constructed once and injected: ListInventory reads via
-// the pool, ReserveItem runs inside the UnitOfWork. POST /reservations
-// sits behind the Idempotency-Key middleware (T038); GET /items needs no
-// middleware beyond the cross-cutting stack.
+// the pool, ReserveItem and ReleaseReservation run inside the UnitOfWork.
+// POST /reservations sits behind the Idempotency-Key middleware (T038);
+// GET /items and DELETE /reservations/{id} need no middleware beyond the
+// cross-cutting stack.
 //
 // The broadcaster is the no-op until Phase 5 (T065) swaps in the real
 // WebSocket hub — the port binding is the only line that changes.
@@ -165,10 +166,14 @@ func wireBusinessRoutes(router *chi.Mux, pool *pgxpool.Pool, log *slog.Logger) {
 		uow, itemRepo, reservationRepo, idempotencyRepo,
 		clock, bc, dto.MarshalReservation, log,
 	)
+	releaseReservation := usecases.NewReleaseReservation(
+		uow, itemRepo, reservationRepo, clock, bc, log,
+	)
 
 	router.Get("/items", handlers.ListInventory(listInventory, log))
 	router.With(middleware.IdempotencyKey).
 		Post("/reservations", handlers.CreateReservation(reserveItem, log))
+	router.Delete("/reservations/{id}", handlers.ReleaseReservation(releaseReservation, log))
 }
 
 // startTicker builds the ReclaimExpired use case and launches the 5 s tick
