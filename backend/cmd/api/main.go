@@ -28,16 +28,24 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/application/ports"
+	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/application/usecases"
+	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/infrastructure/broadcaster"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/infrastructure/logging"
 	pg "github.com/davidmiguelh/inventory-reservation-system/backend/internal/infrastructure/postgres"
+	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/infrastructure/ticker"
 	httpiface "github.com/davidmiguelh/inventory-reservation-system/backend/internal/interfaces/http"
+	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/interfaces/http/dto"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/interfaces/http/handlers"
+	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/interfaces/http/middleware"
 )
 
 const (
 	envHTTPAddr       = "HTTP_ADDR"
+	envTickInterval   = "EXPIRATION_TICK_INTERVAL"
 	defaultHTTPAddr   = ":8080"
 	startupTimeout    = 30 * time.Second
 	shutdownTimeout   = 10 * time.Second
@@ -99,18 +107,21 @@ func runServer(log *slog.Logger, pool *pgxpool.Pool) {
 	router.Get("/healthz", handlers.Healthz())
 	router.Get("/readyz", handlers.Readyz(pool, log))
 
+	signalCtx, stopSignals := signal.NotifyContext(
+		context.Background(),
+		syscall.SIGINT, syscall.SIGTERM,
+	)
+	defer stopSignals()
+
+	wireBusinessRoutes(router, pool, log)
+	startTicker(signalCtx, pool, log)
+
 	addr := envOrDefault(envHTTPAddr, defaultHTTPAddr)
 	server := &nethttp.Server{
 		Addr:              addr,
 		Handler:           router,
 		ReadHeaderTimeout: headerReadTimeout,
 	}
-
-	signalCtx, stopSignals := signal.NotifyContext(
-		context.Background(),
-		syscall.SIGINT, syscall.SIGTERM,
-	)
-	defer stopSignals()
 
 	go func() {
 		log.Info("server.listening", "addr", addr)
@@ -130,6 +141,68 @@ func runServer(log *slog.Logger, pool *pgxpool.Pool) {
 		os.Exit(1)
 	}
 	log.Info("server.stopped")
+}
+
+// wireBusinessRoutes builds the US1 use cases from the real adapters and
+// registers their routes. The shared dependencies (repositories, clock,
+// broadcaster) are constructed once and injected: ListInventory reads via
+// the pool, ReserveItem runs inside the UnitOfWork. POST /reservations
+// sits behind the Idempotency-Key middleware (T038); GET /items needs no
+// middleware beyond the cross-cutting stack.
+//
+// The broadcaster is the no-op until Phase 5 (T065) swaps in the real
+// WebSocket hub — the port binding is the only line that changes.
+func wireBusinessRoutes(router *chi.Mux, pool *pgxpool.Pool, log *slog.Logger) {
+	uow := pg.NewUnitOfWork(pool)
+	itemRepo := pg.NewItemRepository(pool)
+	reservationRepo := pg.NewReservationRepository()
+	idempotencyRepo := pg.NewIdempotencyRepository()
+	clock := ports.RealClock{}
+	bc := broadcaster.NewNoop()
+
+	listInventory := usecases.NewListInventory(itemRepo)
+	reserveItem := usecases.NewReserveItem(
+		uow, itemRepo, reservationRepo, idempotencyRepo,
+		clock, bc, dto.MarshalReservation, log,
+	)
+
+	router.Get("/items", handlers.ListInventory(listInventory, log))
+	router.With(middleware.IdempotencyKey).
+		Post("/reservations", handlers.CreateReservation(reserveItem, log))
+}
+
+// startTicker builds the ReclaimExpired use case and launches the 5 s tick
+// in a goroutine bound to ctx, so SIGINT/SIGTERM stops it together with
+// the HTTP server. The interval comes from EXPIRATION_TICK_INTERVAL
+// (default 5 s); an unparseable or non-positive value falls back to the
+// default with a WARN rather than failing startup.
+func startTicker(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
+	reclaim := usecases.NewReclaimExpired(
+		pg.NewUnitOfWork(pool),
+		pg.NewItemRepository(pool),
+		pg.NewReservationRepository(),
+		broadcaster.NewNoop(),
+		log,
+	)
+	interval := tickInterval(log)
+	tk := ticker.NewTicker(reclaim, interval, log)
+	go tk.Start(ctx)
+}
+
+// tickInterval resolves EXPIRATION_TICK_INTERVAL to a positive duration,
+// defaulting to ticker.DefaultInterval.
+func tickInterval(log *slog.Logger) time.Duration {
+	raw := os.Getenv(envTickInterval)
+	if raw == "" {
+		return ticker.DefaultInterval
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		log.Warn("ticker.interval.invalid",
+			"value", raw, "fallback", ticker.DefaultInterval.String())
+		return ticker.DefaultInterval
+	}
+	return d
 }
 
 func envOrDefault(key, fallback string) string {
