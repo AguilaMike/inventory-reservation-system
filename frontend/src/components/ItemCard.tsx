@@ -14,11 +14,11 @@ import styles from './ItemCard.module.css';
 
 interface ItemCardProps {
   item: Item;
-  // onReserved fires after a reservation is persisted so the parent can
-  // refresh the inventory snapshot. The error arg is set when the reserve
-  // failed (e.g. the item was taken concurrently) so the parent can still
-  // refresh to show the latest stock.
-  onReserved: (error?: ApiError) => void;
+  // onReserved fires after a reserve attempt. itemName lets the parent
+  // build a contextual message (the "Item Taken" toast, T069); error is set
+  // when the reserve failed (e.g. the item was taken concurrently), nil on
+  // success.
+  onReserved: (itemName: string, error?: ApiError) => void;
 }
 
 export function ItemCard({ item, onReserved }: ItemCardProps) {
@@ -39,10 +39,10 @@ export function ItemCard({ item, onReserved }: ItemCardProps) {
           quantity: reservation.quantity,
           expires_at: reservation.expires_at,
         });
-        onReserved();
+        onReserved(item.name);
       })
       .catch((err: unknown) => {
-        onReserved(err instanceof ApiError ? err : undefined);
+        onReserved(item.name, err instanceof ApiError ? err : undefined);
       })
       .finally(() => {
         setSubmitting(false);

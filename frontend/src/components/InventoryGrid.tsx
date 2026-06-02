@@ -10,9 +10,10 @@ import styles from './InventoryGrid.module.css';
 
 interface InventoryGridProps {
   // onReservation fires after any reserve attempt (success or failure) so
-  // the parent can refresh dependent views — e.g. re-read the sidebar from
-  // localStorage. Optional so the grid stays usable standalone.
-  onReservation?: (error?: ApiError) => void;
+  // the parent can refresh dependent views (the sidebar) and surface the
+  // "Item Taken" toast (T069). itemName names the affected item; error is
+  // set on failure. Optional so the grid stays usable standalone.
+  onReservation?: (itemName: string, error?: ApiError) => void;
 }
 
 export function InventoryGrid({ onReservation }: InventoryGridProps) {
@@ -29,7 +30,11 @@ export function InventoryGrid({ onReservation }: InventoryGridProps) {
       </header>
       <div className={styles.grid}>
         {items.map((item) => (
-          <ItemCard key={item.id} item={item} onReserved={(err) => onReservation?.(err)} />
+          <ItemCard
+            key={item.id}
+            item={item}
+            onReserved={(name, err) => onReservation?.(name, err)}
+          />
         ))}
       </div>
     </section>
