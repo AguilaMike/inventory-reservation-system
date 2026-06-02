@@ -148,6 +148,20 @@ was decided when the challenge was ambiguous.)
   alternative was permanent technical debt. Local Docker volume is
   wiped as part of the fix so the dev DB matches the new
   schema-only migration + separate seed.
+- 2026-06-02 — /speckit-implement T075 — ran the quickstart demo end to
+  end. Automated parts (quickstart §4 curls + §5 contract lint) verified
+  programmatically against a fresh backend: healthz/readyz 200, six seeded
+  items, reserve→stock decrement, idempotent replay (same id, no double
+  decrement), insufficient_stock 409 with `available_stock`, release→stock
+  returned. The two-browser visual walkthrough (§6) was run manually by the
+  developer: real-time cross-window sync and live countdowns confirmed
+  working. The "Item Taken" toast (§6 step 6) could not be exercised via the
+  concurrent-race path (can't click two windows fast enough), BUT the same
+  toast fires deterministically by reserving more than the available stock
+  (e.g. 10 of Acoustic Guitar which has 5) — the API returns the identical
+  409 insufficient_stock that App.handleReservation maps to the toast
+  (T069). No quickstart drift found: documented commands, ports, endpoints,
+  and seeded data all match the implementation. No deviations to record.
 
 ## Time Log
 
