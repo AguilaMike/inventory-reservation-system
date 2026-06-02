@@ -1,0 +1,12 @@
+# Build context is the repo root (for the backend image, which needs
+# backend/ + db/). Exclude everything the image doesn't need so the context
+# stays small and reproducible.
+.git
+frontend/node_modules
+frontend/dist
+frontend/.vite
+frontend/coverage
+backend/api
+backend/coverage.out
+backend/coverage.html
+**/*.test

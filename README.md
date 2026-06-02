@@ -93,10 +93,21 @@ reasoning behind each rejection live in
 
 Full step-by-step (prerequisites, env vars, the demo walkthrough) lives in
 [`specs/001-reservation-system/quickstart.md`](./specs/001-reservation-system/quickstart.md).
-The short path:
+
+### One command (reviewers)
 
 ```bash
-make up        # start PostgreSQL (docker compose)
+docker compose up --build
+```
+
+Builds and starts Postgres + the Go API + the React SPA. The backend waits
+for Postgres to be healthy, then applies migrations and the seed on boot.
+Open **http://localhost:5173** (API on **http://localhost:8080**).
+
+### Native dev (recommended while coding)
+
+```bash
+make up        # start PostgreSQL only (docker compose)
 make migrate   # apply goose migrations (optional; the server also migrates on boot)
 make run       # start the Go API on :8080 (applies migrations + seed, then listens)
 
@@ -105,8 +116,7 @@ cd frontend && npm install && npm run dev   # Vite dev server on :5173
 
 The API and the Vite dev server run on different origins; CORS is open for the
 dev origin. Key env vars (all have sensible defaults): `DATABASE_URL`,
-`HTTP_ADDR` (`:8080`), `LOG_LEVEL`, `EXPIRATION_TICK_INTERVAL` (`5s`). A
-one-command Docker path for reviewers is added in T080.
+`HTTP_ADDR` (`:8080`), `LOG_LEVEL`, `EXPIRATION_TICK_INTERVAL` (`5s`).
 
 Quick sanity check:
 

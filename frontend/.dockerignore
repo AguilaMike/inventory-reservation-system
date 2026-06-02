@@ -1,0 +1,6 @@
+# Keep the Docker build context small and reproducible: never ship local
+# installs or build output — the image rebuilds them from package-lock.json.
+node_modules
+dist
+.vite
+coverage

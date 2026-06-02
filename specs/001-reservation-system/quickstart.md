@@ -53,6 +53,21 @@ repo root) will:
 
 ## 3. Running the stack locally
 
+### Option A — one command (reviewer-friendly)
+
+```bash
+docker compose up --build
+```
+
+Builds and starts all three services — Postgres, the Go API, the React SPA.
+The backend `depends_on` Postgres `condition: service_healthy`, so it only
+starts once the database is ready, then applies `db/migrations/` and
+`db/seed.sql` on boot. Open `http://localhost:5173` (API on
+`http://localhost:8080`). Stop with `docker compose down` (add `-v` to also
+drop the data volume).
+
+### Option B — native dev (recommended while coding)
+
 Two terminals:
 
 **Terminal 1 — backend + database:**
@@ -67,8 +82,11 @@ make run                 # starts backend on :8080; logs JSON to stdout
 
 ```bash
 cd frontend
-npm run dev              # Vite dev server on :5173, proxies /api → :8080
+npm run dev              # Vite dev server on :5173
 ```
+
+`make up` starts only the Postgres service (it targets that one service), so
+the native-dev path doesn't build the API/SPA images.
 
 Open `http://localhost:5173` in two browser tabs to exercise the real-time
 sync path (User Story 3).
