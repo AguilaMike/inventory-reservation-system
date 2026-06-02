@@ -162,6 +162,13 @@ was decided when the challenge was ambiguous.)
   409 insufficient_stock that App.handleReservation maps to the toast
   (T069). No quickstart drift found: documented commands, ports, endpoints,
   and seeded data all match the implementation. No deviations to record.
+- 2026-06-02 — /speckit-implement T077 — final frontend verification pass:
+  `npm test` (8 Vitest tests, 2 files, green), `npm run lint` (0 issues),
+  `npm run format:check` (all files conform), `tsc -b` and `npm run build`
+  clean. No changes produced — everything was already conformant from its
+  own task commit — so T077 has NO commit of its own (nothing to stage).
+  Recorded here for traceability per the "1 task = 1 commit" rule's spirit:
+  a pure-verification task with a clean tree is logged, not committed.
 
 ## Time Log
 
