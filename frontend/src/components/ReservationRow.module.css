@@ -36,9 +36,41 @@
   line-height: 1.1;
 }
 
+.bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .held {
   font-size: 0.8125rem;
   color: #475569;
+}
+
+.release {
+  padding: 0.3125rem 0.625rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.375rem;
+  background: #fff;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.release:hover:not(:disabled) {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+
+.release:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 /* Expiring: the visible counter hit 00:00. Dimmed + red to signal the

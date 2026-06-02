@@ -10,11 +10,18 @@
 // about "the server will reclaim this" without lying that it already did.
 import { useEffect, useState } from 'react';
 
-import type { StoredReservation } from '../state/reservationStore';
+import { ApiError } from '../api/config';
+import { releaseReservation } from '../api/reservations';
+import { remove, type StoredReservation } from '../state/reservationStore';
 import styles from './ReservationRow.module.css';
 
 interface ReservationRowProps {
   reservation: StoredReservation;
+  // onReleased fires after a release attempt resolves so the parent can
+  // re-read the store (dropping this row) and refresh the inventory. The
+  // error arg is set only when the release failed for an unexpected reason
+  // (not a 404/no-op, which are treated as success).
+  onReleased: (error?: ApiError) => void;
 }
 
 // remainingSeconds returns whole seconds until expiry, floored at 0.
@@ -30,8 +37,9 @@ function formatMMSS(totalSeconds: number): string {
   return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
 }
 
-export function ReservationRow({ reservation }: ReservationRowProps) {
+export function ReservationRow({ reservation, onReleased }: ReservationRowProps) {
   const [seconds, setSeconds] = useState(() => remainingSeconds(reservation.expires_at));
+  const [releasing, setReleasing] = useState(false);
 
   useEffect(() => {
     // Recompute from the absolute deadline each tick (not seconds-1) so the
@@ -43,6 +51,28 @@ export function ReservationRow({ reservation }: ReservationRowProps) {
     return () => clearInterval(timer);
   }, [reservation.expires_at]);
 
+  const release = () => {
+    setReleasing(true);
+    releaseReservation(reservation.id)
+      .then(() => {
+        // released / already_released / already_expired all mean the
+        // reservation no longer holds stock: drop it from the local store.
+        remove(reservation.id);
+        onReleased();
+      })
+      .catch((err: unknown) => {
+        // A 404 means the server has no such reservation, so the local
+        // entry is stale — drop it too. Anything else is surfaced.
+        if (err instanceof ApiError && err.status === 404) {
+          remove(reservation.id);
+          onReleased();
+          return;
+        }
+        setReleasing(false);
+        onReleased(err instanceof ApiError ? err : undefined);
+      });
+  };
+
   const expiring = seconds === 0;
   const code = `#RES-${String(reservation.reservation_code).padStart(3, '0')}`;
 
@@ -53,7 +83,12 @@ export function ReservationRow({ reservation }: ReservationRowProps) {
         <span className={styles.code}>{code}</span>
       </div>
       <span className={styles.timer}>{formatMMSS(seconds)}</span>
-      <span className={styles.held}>{reservation.quantity} Unit(s) Held</span>
+      <div className={styles.bottom}>
+        <span className={styles.held}>{reservation.quantity} Unit(s) Held</span>
+        <button type="button" className={styles.release} onClick={release} disabled={releasing}>
+          {releasing ? 'Releasing…' : 'Release'}
+        </button>
+      </div>
     </li>
   );
 }

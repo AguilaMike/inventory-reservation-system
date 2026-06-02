@@ -8,15 +8,19 @@
 // (the store is plain localStorage, not reactive): changing it re-runs this
 // component, which re-reads the store. list() is a cheap synchronous read,
 // so calling it every render is fine — no memoization needed.
+import type { ApiError } from '../api/config';
 import { list } from '../state/reservationStore';
 import { ReservationRow } from './ReservationRow';
 import styles from './ReservationSidebar.module.css';
 
 interface ReservationSidebarProps {
   revision: number;
+  // onReleased bubbles up from a row's Release action so the parent can
+  // bump the shared revision (re-reading this list) and refresh the grid.
+  onReleased: (error?: ApiError) => void;
 }
 
-export function ReservationSidebar({ revision }: ReservationSidebarProps) {
+export function ReservationSidebar({ revision, onReleased }: ReservationSidebarProps) {
   void revision; // re-render trigger only; the read below reflects the change
   const reservations = list();
 
@@ -28,7 +32,7 @@ export function ReservationSidebar({ revision }: ReservationSidebarProps) {
       ) : (
         <ul className={styles.list}>
           {reservations.map((r) => (
-            <ReservationRow key={r.id} reservation={r} />
+            <ReservationRow key={r.id} reservation={r} onReleased={onReleased} />
           ))}
         </ul>
       )}
