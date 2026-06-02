@@ -53,6 +53,13 @@ type envelope struct {
 	Data any    `json:"data"`
 }
 
+// PayloadMapper converts a published domain value into the wire-format
+// payload the envelope carries. It is injected (dto.WSEventPayload in
+// production) so the JSON shape lives in the interfaces layer — the ws
+// package never imports interfaces/http/dto (Onion). A nil mapper passes
+// payloads through unchanged.
+type PayloadMapper func(any) any
+
 // Hub is the WebSocket broadcaster. Construct with NewHub and drive with
 // Run; publish via Publish (the ports.Broadcaster method).
 type Hub struct {
@@ -62,11 +69,14 @@ type Hub struct {
 	broadcast  chan []byte
 	logger     *slog.Logger
 	now        func() time.Time
+	mapPayload PayloadMapper
 }
 
 // NewHub builds an empty hub. now is injected (RealClock-style) so the
-// envelope timestamp is testable; pass time.Now in production.
-func NewHub(logger *slog.Logger, now func() time.Time) *Hub {
+// envelope timestamp is testable; pass time.Now in production. mapPayload
+// converts domain values to their wire DTOs before serialization; pass
+// dto.WSEventPayload in production, or nil to send payloads as-is.
+func NewHub(logger *slog.Logger, now func() time.Time, mapPayload PayloadMapper) *Hub {
 	return &Hub{
 		clients:    make(map[*Client]struct{}),
 		register:   make(chan *Client),
@@ -74,6 +84,7 @@ func NewHub(logger *slog.Logger, now func() time.Time) *Hub {
 		broadcast:  make(chan []byte, broadcastBuffer),
 		logger:     logger,
 		now:        now,
+		mapPayload: mapPayload,
 	}
 }
 
@@ -127,10 +138,14 @@ func (h *Hub) fanout(msg []byte) {
 // rather than stalling the caller — which may be a use case running inside
 // a transaction's post-commit path.
 func (h *Hub) Publish(eventType string, payload any) {
+	data := payload
+	if h.mapPayload != nil {
+		data = h.mapPayload(payload)
+	}
 	env := envelope{
 		Type: eventType,
 		TS:   h.now().UTC().Format(time.RFC3339Nano),
-		Data: payload,
+		Data: data,
 	}
 	msg, err := json.Marshal(env)
 	if err != nil {

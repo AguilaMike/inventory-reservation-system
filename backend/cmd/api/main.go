@@ -13,9 +13,9 @@
 //  6. Start the HTTP server on HTTP_ADDR (default :8080).
 //  7. On SIGINT/SIGTERM, gracefully shut down within 10 s.
 //
-// Phase 3+ tasks extend this main: T041 wires US1 use cases + GET
-// /items + POST /reservations, T057 wires US2 DELETE, T065 swaps the
-// no-op broadcaster for the real WebSocket hub and mounts /ws.
+// Phase 3+ tasks extended this main: T041 wired US1 use cases + GET
+// /items + POST /reservations, T057 wired US2 DELETE, and T065 wired the
+// real WebSocket hub as the shared broadcaster and mounted GET /ws.
 package main
 
 import (
@@ -33,10 +33,10 @@ import (
 
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/application/ports"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/application/usecases"
-	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/infrastructure/broadcaster"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/infrastructure/logging"
 	pg "github.com/davidmiguelh/inventory-reservation-system/backend/internal/infrastructure/postgres"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/infrastructure/ticker"
+	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/infrastructure/ws"
 	httpiface "github.com/davidmiguelh/inventory-reservation-system/backend/internal/interfaces/http"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/interfaces/http/dto"
 	"github.com/davidmiguelh/inventory-reservation-system/backend/internal/interfaces/http/handlers"
@@ -113,8 +113,16 @@ func runServer(log *slog.Logger, pool *pgxpool.Pool) {
 	)
 	defer stopSignals()
 
-	wireBusinessRoutes(router, pool, log)
-	startTicker(signalCtx, pool, log)
+	// The WebSocket hub is the real broadcaster (T065), shared by the use
+	// cases, the reclaim ticker, and the GET /ws handler so every state
+	// change fans out to all connected dashboards. Its Run goroutine is
+	// bound to signalCtx and stops with the server.
+	hub := ws.NewHub(log, time.Now, dto.WSEventPayload)
+	go hub.Run(signalCtx)
+
+	wireBusinessRoutes(router, pool, hub, log)
+	startTicker(signalCtx, pool, hub, log)
+	router.Get("/ws", handlers.WebSocket(hub, log))
 
 	addr := envOrDefault(envHTTPAddr, defaultHTTPAddr)
 	server := &nethttp.Server{
@@ -151,15 +159,14 @@ func runServer(log *slog.Logger, pool *pgxpool.Pool) {
 // GET /items and DELETE /reservations/{id} need no middleware beyond the
 // cross-cutting stack.
 //
-// The broadcaster is the no-op until Phase 5 (T065) swaps in the real
-// WebSocket hub — the port binding is the only line that changes.
-func wireBusinessRoutes(router *chi.Mux, pool *pgxpool.Pool, log *slog.Logger) {
+// bc is the shared ports.Broadcaster — the real WebSocket hub since T065,
+// so a reserve or release fans out to every connected dashboard.
+func wireBusinessRoutes(router *chi.Mux, pool *pgxpool.Pool, bc ports.Broadcaster, log *slog.Logger) {
 	uow := pg.NewUnitOfWork(pool)
 	itemRepo := pg.NewItemRepository(pool)
 	reservationRepo := pg.NewReservationRepository()
 	idempotencyRepo := pg.NewIdempotencyRepository()
 	clock := ports.RealClock{}
-	bc := broadcaster.NewNoop()
 
 	listInventory := usecases.NewListInventory(itemRepo)
 	reserveItem := usecases.NewReserveItem(
@@ -180,13 +187,14 @@ func wireBusinessRoutes(router *chi.Mux, pool *pgxpool.Pool, log *slog.Logger) {
 // in a goroutine bound to ctx, so SIGINT/SIGTERM stops it together with
 // the HTTP server. The interval comes from EXPIRATION_TICK_INTERVAL
 // (default 5 s); an unparseable or non-positive value falls back to the
-// default with a WARN rather than failing startup.
-func startTicker(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
+// default with a WARN rather than failing startup. bc is the shared hub
+// (T065) so expirations broadcast inventory.updated / reservation.expired.
+func startTicker(ctx context.Context, pool *pgxpool.Pool, bc ports.Broadcaster, log *slog.Logger) {
 	reclaim := usecases.NewReclaimExpired(
 		pg.NewUnitOfWork(pool),
 		pg.NewItemRepository(pool),
 		pg.NewReservationRepository(),
-		broadcaster.NewNoop(),
+		bc,
 		log,
 	)
 	interval := tickInterval(log)

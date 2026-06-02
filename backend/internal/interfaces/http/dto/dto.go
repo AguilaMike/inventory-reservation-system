@@ -116,3 +116,35 @@ type ReleaseResponse struct {
 // (T019), written exclusively by the WriteError mapper. Handlers route all
 // errors through that mapper, so there is a single source of truth for the
 // error wire format.
+
+// ReservationEvent is the data payload for the reservation.expired and
+// reservation.released WebSocket events (research.md R-12): just the two
+// UUIDs the client needs to reconcile its sidebar.
+type ReservationEvent struct {
+	ReservationID uuid.UUID `json:"reservation_id"`
+	ItemID        uuid.UUID `json:"item_id"`
+}
+
+// WSEventPayload converts a domain value into the wire-format payload the
+// WebSocket envelope carries (research.md R-12). It is the seam the hub
+// (T065) applies before serializing, so the JSON shape stays in the
+// interfaces layer and the use cases keep publishing plain domain values
+// (Onion: application never imports this package).
+//
+//   - *domain.Item        -> the Item DTO (snake_case + derived fields),
+//     matching the contract's inventory.updated payload.
+//   - *domain.Reservation -> ReservationEvent {reservation_id, item_id},
+//     matching reservation.expired / reservation.released.
+//
+// An unrecognized type is returned unchanged so an accidental new event
+// still serializes (visibly wrong, not silently dropped).
+func WSEventPayload(payload any) any {
+	switch v := payload.(type) {
+	case *domain.Item:
+		return NewItem(v)
+	case *domain.Reservation:
+		return ReservationEvent{ReservationID: v.ID, ItemID: v.ItemID}
+	default:
+		return payload
+	}
+}
