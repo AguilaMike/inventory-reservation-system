@@ -94,17 +94,51 @@ reasoning behind each rejection live in
 Full step-by-step (prerequisites, env vars, the demo walkthrough) lives in
 [`specs/001-reservation-system/quickstart.md`](./specs/001-reservation-system/quickstart.md).
 
-### One command (reviewers)
+There are three ways to run the system: Docker automatic (one command),
+Docker manual (build/run each image yourself), and native dev.
+
+### Option 1 — Docker, automatic (one command, reviewer-friendly)
 
 ```bash
-docker compose up --build
+docker compose up --build      # add -d to run detached
 ```
 
-Builds and starts Postgres + the Go API + the React SPA. The backend waits
-for Postgres to be healthy, then applies migrations and the seed on boot.
-Open **http://localhost:5173** (API on **http://localhost:8080**).
+Builds and starts all three services — Postgres + the Go API + the React
+SPA. The backend `depends_on` Postgres with `condition: service_healthy`,
+so it only starts once the DB is ready, then applies migrations and the
+seed on boot. Open **http://localhost:5173** (API on
+**http://localhost:8080**). Stop with `docker compose down` (add `-v` to
+also drop the Postgres data volume).
 
-### Native dev (recommended while coding)
+### Option 2 — Docker, manual (build and run each image)
+
+For when you want to build/inspect the images individually rather than let
+compose orchestrate everything.
+
+```bash
+# 1. Database (compose manages just the postgres service)
+docker compose up -d postgres
+
+# 2. Backend image — build context is the REPO ROOT (the image needs both
+#    backend/ and db/), so -f points at the Dockerfile and "." is the context.
+docker build -f backend/Dockerfile -t reservation-backend .
+docker run --rm -p 8080:8080 \
+  -e DATABASE_URL="postgres://reservation:reservation@host.docker.internal:5432/reservation?sslmode=disable" \
+  -e HTTP_ADDR=":8080" -e LOG_LEVEL=INFO \
+  reservation-backend
+
+# 3. Frontend image — context is frontend/. The API base URL is baked in at
+#    build time (defaults to http://localhost:8080); override with --build-arg.
+docker build -t reservation-frontend ./frontend
+docker run --rm -p 5173:80 reservation-frontend
+```
+
+> On Linux without `host.docker.internal`, either add
+> `--add-host=host.docker.internal:host-gateway` to the backend `docker run`,
+> or point `DATABASE_URL` at the host IP / run the backend on the compose
+> network. Option 1 avoids this entirely by wiring the services together.
+
+### Option 3 — Native dev (recommended while coding)
 
 ```bash
 make up        # start PostgreSQL only (docker compose)
