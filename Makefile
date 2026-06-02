@@ -76,15 +76,17 @@ cover-html: cover
 
 # Lint the OpenAPI contract AND check the spec-snapshot vs the repo-root
 # copy do not drift (Constitution Technical Standards: OpenAPI is source
-# of truth, drift is a blocker). T007 wires the existence + drift check;
-# T074 will plug in a real schema linter on top.
+# of truth, drift is a blocker). Three checks: existence, no-drift, and a
+# real schema lint via Redocly CLI (T074, configured by redocly.yaml).
+# Redocly runs through npx so no permanent dependency is added; the first
+# run downloads it (needs network), later runs hit the npx cache.
 openapi-lint:
 	@test -f contracts/openapi.yaml \
 		|| (echo "contracts/openapi.yaml missing"; exit 1)
 	@diff -q contracts/openapi.yaml specs/001-reservation-system/contracts/openapi.yaml \
 		|| (echo "OpenAPI drift detected between repo-root copy and spec snapshot"; exit 1)
 	@echo "openapi.yaml exists and matches spec snapshot"
-	@echo "TODO[T074]: plug in redocly/openapi-cli or equivalent for schema lint"
+	npx --yes @redocly/cli@latest lint contracts/openapi.yaml
 
 # Sweep build artifacts. `rm -rf` and `rm -f` are no-ops on missing paths,
 # so this works today even though some artifacts won't exist until later
