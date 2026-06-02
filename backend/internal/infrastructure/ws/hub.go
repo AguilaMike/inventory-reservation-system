@@ -171,9 +171,11 @@ func (h *Hub) Publish(eventType string, payload any) {
 func (h *Hub) registerClient(c *Client)   { h.register <- c }
 func (h *Hub) unregisterClient(c *Client) { h.unregister <- c }
 
-// clientCountForTest returns the current registry size by asking Run, so
-// the read never races the map. Test-only helper.
-func (h *Hub) clientCountForTest() int {
+// ClientCountForTest returns the current registry size by asking Run, so
+// the read never races the map. Exported as a test-only helper (the
+// round-trip test in the handlers package needs it across the package
+// boundary); not part of the production API.
+func (h *Hub) ClientCountForTest() int {
 	reply := make(chan int)
 	h.countReq <- reply
 	return <-reply

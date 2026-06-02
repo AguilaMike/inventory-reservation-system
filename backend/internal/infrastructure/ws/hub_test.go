@@ -47,7 +47,7 @@ func TestHub_FanoutToAllClients(t *testing.T) {
 		clients[i] = registerTestClient(h, clientSendBuffer)
 	}
 	// Give Run time to process the registrations before publishing.
-	require.Eventually(t, func() bool { return h.clientCountForTest() == n },
+	require.Eventually(t, func() bool { return h.ClientCountForTest() == n },
 		time.Second, 5*time.Millisecond, "all clients should register")
 
 	h.Publish("inventory.updated", map[string]any{"id": "x", "reserved_stock": 3})
@@ -79,7 +79,7 @@ func TestHub_SlowClientEvictedWithoutBlocking(t *testing.T) {
 	// The slow client is registered but never read from; the hub must evict
 	// it once its buffer fills. We don't reference it again on purpose.
 	_ = registerTestClient(h, clientSendBuffer)
-	require.Eventually(t, func() bool { return h.clientCountForTest() == 2 },
+	require.Eventually(t, func() bool { return h.ClientCountForTest() == 2 },
 		time.Second, 5*time.Millisecond)
 
 	received := 0
@@ -97,7 +97,7 @@ func TestHub_SlowClientEvictedWithoutBlocking(t *testing.T) {
 	}
 
 	// The slow client is eventually evicted (registry drops to just fast).
-	require.Eventually(t, func() bool { return h.clientCountForTest() == 1 },
+	require.Eventually(t, func() bool { return h.ClientCountForTest() == 1 },
 		time.Second, 5*time.Millisecond, "slow client should be evicted")
 
 	// The fast client kept receiving throughout — it was never blocked by
