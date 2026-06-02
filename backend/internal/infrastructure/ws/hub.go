@@ -1,0 +1,150 @@
+// Package ws implements the WebSocket fanout for real-time dashboard
+// updates (US3). The Hub is the in-process broadcaster: it keeps a
+// registry of connected clients and pushes every domain event to all of
+// them. It satisfies ports.Broadcaster, so the use cases (T034, T055) and
+// the reclaim ticker (T036) publish through the same instance the
+// composition root wires in T065.
+//
+// Design: a single Run goroutine owns the client registry and processes
+// register / unregister / broadcast on three internal channels (the
+// canonical gorilla actor pattern). Because only Run touches the map, the
+// hub is race-free by construction — no mutex — which is what the -race
+// fanout test (T070) validates. Fanout is non-blocking: a client whose
+// buffered send channel is full is evicted rather than allowed to stall
+// the broadcast (ports.Broadcaster's contract).
+package ws
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// broadcastBuffer bounds the Publish -> Run hop. Post-commit publishes are
+// bursty but Run drains them fast (each is just N non-blocking sends), so a
+// modest buffer absorbs spikes without making Publish block.
+const broadcastBuffer = 256
+
+// clientSendBuffer is each client's outbound queue depth. A client that
+// falls this far behind is treated as dead and evicted (R-12: slow
+// consumers are dropped, not backpressured).
+const clientSendBuffer = 16
+
+// Client is one connected WebSocket subscriber. The struct lives here
+// because the Hub's registry is typed on it; the readPump / writePump
+// methods that drive the connection are added in client.go (T063).
+type Client struct {
+	hub  *Hub
+	conn *websocket.Conn
+	// send is the buffered outbound queue. The Hub writes envelopes here;
+	// writePump (T063) drains it to the socket. A full send means the
+	// client is too slow and gets evicted.
+	send chan []byte
+}
+
+// envelope is the R-12 wire format shared by all three event types.
+type envelope struct {
+	Type string `json:"type"`
+	TS   string `json:"ts"`
+	Data any    `json:"data"`
+}
+
+// Hub is the WebSocket broadcaster. Construct with NewHub and drive with
+// Run; publish via Publish (the ports.Broadcaster method).
+type Hub struct {
+	clients    map[*Client]struct{}
+	register   chan *Client
+	unregister chan *Client
+	broadcast  chan []byte
+	logger     *slog.Logger
+	now        func() time.Time
+}
+
+// NewHub builds an empty hub. now is injected (RealClock-style) so the
+// envelope timestamp is testable; pass time.Now in production.
+func NewHub(logger *slog.Logger, now func() time.Time) *Hub {
+	return &Hub{
+		clients:    make(map[*Client]struct{}),
+		register:   make(chan *Client),
+		unregister: make(chan *Client),
+		broadcast:  make(chan []byte, broadcastBuffer),
+		logger:     logger,
+		now:        now,
+	}
+}
+
+// Run owns the registry until ctx is cancelled. It is the ONLY goroutine
+// that touches the clients map. On ctx.Done it closes every client's send
+// channel so the write pumps exit, then returns. Meant to run in its own
+// goroutine (wired in T065).
+func (h *Hub) Run(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			for c := range h.clients {
+				close(c.send)
+				delete(h.clients, c)
+			}
+			h.logger.Info("ws.hub.stopped")
+			return
+		case c := <-h.register:
+			h.clients[c] = struct{}{}
+			h.logger.Info("ws.client.registered", "clients", len(h.clients))
+		case c := <-h.unregister:
+			if _, ok := h.clients[c]; ok {
+				delete(h.clients, c)
+				close(c.send)
+				h.logger.Info("ws.client.unregistered", "clients", len(h.clients))
+			}
+		case msg := <-h.broadcast:
+			h.fanout(msg)
+		}
+	}
+}
+
+// fanout pushes msg to every client with a non-blocking send. A client
+// whose buffer is full is dropped from the registry and its send channel
+// closed, so a stalled consumer can never block the others (R-12).
+func (h *Hub) fanout(msg []byte) {
+	for c := range h.clients {
+		select {
+		case c.send <- msg:
+		default:
+			delete(h.clients, c)
+			close(c.send)
+			h.logger.Warn("ws.client.evicted", "reason", "slow consumer", "clients", len(h.clients))
+		}
+	}
+}
+
+// Publish marshals payload into the R-12 envelope and queues it for
+// fanout. It satisfies ports.Broadcaster. Non-blocking: if the broadcast
+// queue is full (extreme backpressure) the event is dropped with a log
+// rather than stalling the caller — which may be a use case running inside
+// a transaction's post-commit path.
+func (h *Hub) Publish(eventType string, payload any) {
+	env := envelope{
+		Type: eventType,
+		TS:   h.now().UTC().Format(time.RFC3339Nano),
+		Data: payload,
+	}
+	msg, err := json.Marshal(env)
+	if err != nil {
+		h.logger.Error("ws.publish.marshal", "event_type", eventType, "error", err.Error())
+		return
+	}
+	select {
+	case h.broadcast <- msg:
+	default:
+		h.logger.Warn("ws.publish.dropped", "event_type", eventType, "reason", "broadcast buffer full")
+	}
+}
+
+// registerClient and unregisterClient are the hub's side of the client
+// lifecycle, used by the upgrade handler (T064) and the read pump (T063).
+// They funnel through the channels so Run remains the sole map owner.
+func (h *Hub) registerClient(c *Client)   { h.register <- c }
+func (h *Hub) unregisterClient(c *Client) { h.unregister <- c }
