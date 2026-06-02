@@ -70,6 +70,9 @@ type Hub struct {
 	logger     *slog.Logger
 	now        func() time.Time
 	mapPayload PayloadMapper
+	// countReq lets a test ask Run for the current client count without
+	// racing on the map (Run is the sole map owner). nil in production.
+	countReq chan chan int
 }
 
 // NewHub builds an empty hub. now is injected (RealClock-style) so the
@@ -85,6 +88,7 @@ func NewHub(logger *slog.Logger, now func() time.Time, mapPayload PayloadMapper)
 		logger:     logger,
 		now:        now,
 		mapPayload: mapPayload,
+		countReq:   make(chan chan int),
 	}
 }
 
@@ -113,6 +117,8 @@ func (h *Hub) Run(ctx context.Context) {
 			}
 		case msg := <-h.broadcast:
 			h.fanout(msg)
+		case reply := <-h.countReq:
+			reply <- len(h.clients)
 		}
 	}
 }
@@ -164,6 +170,14 @@ func (h *Hub) Publish(eventType string, payload any) {
 // through the channels so Run remains the sole map owner.
 func (h *Hub) registerClient(c *Client)   { h.register <- c }
 func (h *Hub) unregisterClient(c *Client) { h.unregister <- c }
+
+// clientCountForTest returns the current registry size by asking Run, so
+// the read never races the map. Test-only helper.
+func (h *Hub) clientCountForTest() int {
+	reply := make(chan int)
+	h.countReq <- reply
+	return <-reply
+}
 
 // upgrader turns a GET /ws request into a WebSocket connection. CheckOrigin
 // returns true (any origin) because the dashboard is anonymous and the
