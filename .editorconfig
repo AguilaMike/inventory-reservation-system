@@ -1,0 +1,39 @@
+# EditorConfig — https://editorconfig.org
+# Source-of-truth for whitespace conventions across the Reservation System.
+# Reinforces the LF policy in .gitattributes (commit 9391157) and aligns
+# the indent rules between Go's gofmt (tabs) and Prettier defaults (2 spaces).
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.go]
+indent_style = tab
+
+[Makefile]
+indent_style = tab
+
+[*.{ts,tsx,js,jsx,mjs,cjs}]
+indent_style = space
+indent_size = 2
+
+[*.{json,yaml,yml}]
+indent_style = space
+indent_size = 2
+
+[*.{html,css,scss}]
+indent_style = space
+indent_size = 2
+
+[*.{md,mdx}]
+indent_style = space
+indent_size = 2
+trim_trailing_whitespace = false   # Markdown uses two trailing spaces for hard line breaks
+
+[*.sql]
+indent_style = space
+indent_size = 2

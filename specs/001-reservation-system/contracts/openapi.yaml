@@ -1,0 +1,358 @@
+openapi: 3.0.3
+info:
+  title: Reservation System API
+  version: 0.1.0
+  description: |
+    REST surface for the high-concurrency stock reservation system. Authoritative
+    source of truth for backend handlers (FR-014) and the frontend's typed fetch
+    client.
+
+    Anonymous shoppers reserve N units of an inventory item for a 60-second
+    window. The system guarantees zero over-selling under concurrent load and
+    treats reserve / release operations as idempotent.
+
+    Real-time inventory updates are delivered over a separate WebSocket channel
+    documented in the "WebSocket Channel" section at the bottom of this file.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+paths:
+  /items:
+    get:
+      summary: List inventory items
+      description: |
+        Returns every seeded item with its current stock counts. Used by the
+        dashboard on first load and on WebSocket reconnect (see SC-007 / FR-013).
+      operationId: listItems
+      responses:
+        "200":
+          description: Inventory snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Item" }
+
+  /reservations:
+    post:
+      summary: Create a reservation
+      description: |
+        Creates a reservation holding `quantity` units of the given item for
+        60 seconds. The `Idempotency-Key` header is mandatory; replays with
+        the same key and same payload return the original response. See
+        Constitution Principle III for the full idempotency semantics.
+      operationId: createReservation
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+            pattern: "^[\\x21-\\x7E]+$"
+          description: |
+            Client-supplied key that scopes the request. Format: ASCII
+            printable, 1..255 characters. A UUID v4 string is the
+            recommended client-side default but not required. Reuse with
+            an identical payload replays the original response; reuse
+            with a divergent payload returns 409 `idempotency_conflict`.
+        - in: header
+          name: X-Request-ID
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: |
+            Optional caller-provided request identifier. When absent, the
+            server generates one. Echoed in the response and in every log line.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateReservationRequest" }
+      responses:
+        "201":
+          description: Reservation created.
+          headers:
+            X-Request-ID:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reservation" }
+        "200":
+          description: |
+            Idempotency replay. Same key + same payload as a previous call;
+            the original response body and status are returned. The HTTP
+            status here MAY be 201 or any of the 4xx codes documented below,
+            replayed verbatim from the original outcome. Documented as 200
+            in this catalog only because the schema is identical.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reservation" }
+        "400":
+          description: |
+            Validation failure. Possible `code` values:
+            - `missing_idempotency_key`
+            - `invalid_idempotency_key`
+            - `invalid_quantity`
+            - `invalid_payload`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Item does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: |
+            Conflict. The `code` field disambiguates:
+            - `insufficient_stock` — requested quantity exceeds available stock.
+              The response body includes `available_stock`.
+            - `idempotency_conflict` — same key, different payload.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /reservations/{id}:
+    delete:
+      summary: Release a reservation
+      description: |
+        Releases the reservation identified by `id`. The reservation UUID is
+        the implicit bearer credential (FR-019); no other authorization is
+        required. The operation is idempotent: subsequent calls on a
+        `released` or `expired` reservation return 200 OK with a no-op
+        response body (FR-010).
+      operationId: releaseReservation
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: |
+            Reservation released or already not active. The response
+            distinguishes the cases via `status`:
+            - `released` — stock was returned by this call.
+            - `already_released` — no-op; stock was already returned by a
+              previous call.
+            - `already_expired` — no-op; stock was already returned by the
+              TTL reclaim path.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReleaseResponse" }
+        "404":
+          description: Reservation does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /healthz:
+    get:
+      summary: Liveness probe
+      description: |
+        Returns 200 OK as long as the HTTP server is accepting connections.
+        No external dependencies are checked. Safe for high-frequency probing.
+      operationId: healthz
+      responses:
+        "200":
+          description: Process is live.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+
+  /readyz:
+    get:
+      summary: Readiness probe
+      description: |
+        Returns 200 OK only when a lightweight database round-trip (`SELECT 1`)
+        succeeds within 500 ms; returns 503 otherwise. Used by the orchestrator
+        to decide whether to send traffic.
+      operationId: readyz
+      responses:
+        "200":
+          description: Database reachable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+        "503":
+          description: Database unreachable or slow.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+components:
+  schemas:
+    Item:
+      type: object
+      required:
+        - id
+        - name
+        - total_stock
+        - reserved_stock
+        - available_stock
+        - out_of_stock
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        total_stock:
+          type: integer
+          minimum: 0
+          description: Total seeded stock for the item. Immutable in this feature.
+        reserved_stock:
+          type: integer
+          minimum: 0
+          description: |
+            Currently held by active reservations as of the last server
+            transaction. Authoritative; the client should not compute it
+            from a delta stream.
+        available_stock:
+          type: integer
+          minimum: 0
+          description: |
+            Derived as `total_stock - reserved_stock`. Server-computed for
+            client convenience; never persisted.
+        out_of_stock:
+          type: boolean
+          description: |
+            Convenience flag, equal to `available_stock == 0`. Server-computed.
+
+    CreateReservationRequest:
+      type: object
+      required: [item_id, quantity]
+      properties:
+        item_id: { type: string, format: uuid }
+        quantity:
+          type: integer
+          minimum: 1
+          description: Number of units to reserve. Must be strictly positive.
+
+    Reservation:
+      type: object
+      required:
+        - id
+        - reservation_code
+        - item_id
+        - quantity
+        - status
+        - created_at
+        - expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: |
+            Server-issued UUID v4. Acts as the bearer credential for the
+            DELETE endpoint (FR-019). Generated by a cryptographically
+            secure RNG.
+        reservation_code:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            Monotonically increasing integer issued by the database. Display
+            only; rendered by the UI as `#RES-NNN`. NOT a credential.
+        item_id: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 1 }
+        status:
+          type: string
+          enum: [active, released, expired]
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        released_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Stamped only when `status == released`.
+
+    ReleaseResponse:
+      type: object
+      required: [id, item_id, status]
+      properties:
+        id: { type: string, format: uuid }
+        item_id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [released, already_released, already_expired]
+          description: |
+            Distinguishes the cases described in the operation's 200 response.
+            `released` means stock was returned by this call; the two
+            `already_*` values mean no stock movement happened.
+        released_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            Set on `released` and on `already_released` (from the original
+            release); null on `already_expired`.
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            Stable machine-readable error code. The full set used by this API:
+            - `missing_idempotency_key`
+            - `invalid_idempotency_key`
+            - `invalid_quantity`
+            - `invalid_payload`
+            - `item_not_found`
+            - `reservation_not_found`
+            - `insufficient_stock`
+            - `idempotency_conflict`
+            - `internal_error`
+        message:
+          type: string
+          description: Human-readable message. Not for machine parsing.
+        available_stock:
+          type: integer
+          minimum: 0
+          description: |
+            Present only on `insufficient_stock`. Lets clients correct user
+            input without an extra round-trip (FR-007).
+        field:
+          type: string
+          description: |
+            Present on `invalid_quantity` and `invalid_payload`; names the
+            offending request field.
+
+# ----------------------------------------------------------------------------
+# WebSocket Channel
+# ----------------------------------------------------------------------------
+# Real-time updates are delivered over a single WebSocket connection at:
+#
+#     ws://<host>/ws
+#
+# The server pushes JSON envelopes; the client sends nothing. The envelope:
+#
+#     {
+#       "type": "inventory.updated" | "reservation.expired" | "reservation.released",
+#       "ts": "<RFC3339 UTC>",
+#       "data": { ... type-specific payload ... }
+#     }
+#
+# Payloads:
+#   - inventory.updated.data  → full Item object (schema above). Emitted on
+#                               every successful reserve, release, or expire.
+#   - reservation.expired.data → { "reservation_id": "<uuid>", "item_id": "<uuid>" }
+#   - reservation.released.data → { "reservation_id": "<uuid>", "item_id": "<uuid>" }
+#
+# Reconnect behavior is defined in specs/001-reservation-system/research.md R-12:
+#   the client unconditionally re-fetches GET /items on every successful
+#   reconnect and reconciles its sidebar from its localStorage list.

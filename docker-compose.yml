@@ -1,0 +1,32 @@
+# Local development stack for the Reservation System.
+#
+# Single Postgres service matching docs/data-access-strategy.md §1
+# (latest stable) and the default DATABASE_URL documented in
+# specs/001-reservation-system/quickstart.md §3:
+#   postgres://reservation:reservation@localhost:5432/reservation
+#
+# Driven by the root Makefile: `make up` / `make down`.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: reservation-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: reservation
+      POSTGRES_PASSWORD: reservation
+      POSTGRES_DB: reservation
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reservation -d reservation"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  pgdata:
+    name: reservation-pgdata

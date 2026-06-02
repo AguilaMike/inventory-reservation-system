@@ -91,22 +91,65 @@ reasoning behind each rejection live in
 
 ## How to Run
 
-<!-- TBD after /speckit.implement: docker-compose up, env vars, migrations, seed, ports -->
+Full step-by-step (prerequisites, env vars, the demo walkthrough) lives in
+[`specs/001-reservation-system/quickstart.md`](./specs/001-reservation-system/quickstart.md).
+The short path:
+
+```bash
+make up        # start PostgreSQL (docker compose)
+make migrate   # apply goose migrations (optional; the server also migrates on boot)
+make run       # start the Go API on :8080 (applies migrations + seed, then listens)
+
+cd frontend && npm install && npm run dev   # Vite dev server on :5173
+```
+
+The API and the Vite dev server run on different origins; CORS is open for the
+dev origin. Key env vars (all have sensible defaults): `DATABASE_URL`,
+`HTTP_ADDR` (`:8080`), `LOG_LEVEL`, `EXPIRATION_TICK_INTERVAL` (`5s`). A
+one-command Docker path for reviewers is added in T080.
+
+Quick sanity check:
+
+```bash
+curl localhost:8080/healthz     # {"status":"ok"}
+curl localhost:8080/items       # the six seeded items
+```
 
 ## How to Run Tests
 
-<!-- TBD after tests are written. Will document:
-     - Backend: go test ./... -race -count=10 (concurrency + idempotency tests via testcontainers)
-     - Frontend: npm test (Vitest)
-     - Required tests per the challenge:
-       Go: 50+ concurrent reservations; 100 concurrent → 10 success / 90 reject;
-           idempotent reserve; idempotent release.
-       React: timer logic unit tests; reserve happy-path; insufficient stock error.
--->
+Detailed in [`quickstart.md` §5](./specs/001-reservation-system/quickstart.md).
+Summary:
+
+```bash
+# Backend — domain unit tests, fast, no Docker:
+cd backend && go test ./internal/domain/...
+
+# Backend — full suite incl. the four concurrency proofs (needs Docker for
+# testcontainers). -p 1 serializes container startup so Docker isn't saturated:
+cd backend && go test ./... -race -count=10 -p 1
+
+# Frontend — Vitest (WS backoff, reconnect re-sync, dispatch):
+cd frontend && npm test
+
+# OpenAPI contract lint + drift check:
+make openapi-lint
+```
+
+The **four constitutional concurrency tests** (the challenge rubric) live in
+`backend/internal/infrastructure/postgres/`:
+
+| Test | Guarantee |
+| ---- | --------- |
+| `TestReserve_LastUnit_Concurrent` | 50 goroutines, 1 unit → exactly 1 succeeds |
+| `TestReserve_TenSlots_HundredRequests` | 100 goroutines, 10 units → exactly 10 succeed |
+| `TestReserve_SameIdempotencyKey_Parallel` | same key in parallel → one reservation, stock decremented once |
+| `TestRelease_TwiceIdempotent` | double release (seq + parallel) → stock returned once |
+
+All four must pass under `-race -count=10` (Constitution Principle II).
 
 ## LLM Used and Why
 
-**Claude (via Claude Code), Opus 4.7 1M context.**
+**Claude (via Claude Code), Opus 4.8 1M context.**
 
 - Long-context architectural reasoning: the full SpecKit chain (constitution →
   spec → clarify → plan → tasks → analyze → implement) requires keeping
@@ -124,5 +167,7 @@ by the challenge.
 
 ## Time Spent
 
-<!-- TBD; updated at submission time. The running log is maintained in
-     spec-kit-notes.md → "Time Log" section. -->
+The per-phase breakdown (constitution → spec → clarify → plan → tasks →
+analyze → implement, plus the foundational pre-SDD context) is tracked in
+[`spec-kit-notes.md` → "Time Log"](./spec-kit-notes.md). Totals are finalized
+at submission time.

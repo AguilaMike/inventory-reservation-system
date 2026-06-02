@@ -1,0 +1,27 @@
+# Redocly lint configuration for contracts/openapi.yaml (T074).
+#
+# Starts from the "minimal" ruleset (structural validity: valid OpenAPI,
+# resolvable refs, no duplicate operationIds, well-formed schemas) and tunes
+# a few opinionated rules that conflict with this API's deliberate design:
+#
+#   - security-defined: OFF. The dashboard is intentionally anonymous — there
+#     is no authentication in scope; a reservation's UUID is its own bearer
+#     credential (spec.md FR-019, Assumptions). Requiring a `security` block
+#     on every operation would contradict the spec.
+#   - operation-4xx-response: OFF for the probes. /healthz and /readyz are
+#     liveness/readiness checks with no client-error path; the business
+#     endpoints DO document their 4xx responses.
+#   - info-license / no-empty-servers: relaxed to warn — this is a take-home
+#     challenge contract, not a published API needing a license block.
+#
+# Everything else stays at the minimal ruleset's defaults, so genuine schema
+# mistakes (bad $ref, malformed types, duplicate paths) still fail the lint.
+extends:
+  - minimal
+
+rules:
+  security-defined: off
+  operation-4xx-response: off
+  info-license: warn
+  no-empty-servers: warn
+  no-server-example.com: warn

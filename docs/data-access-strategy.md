@@ -127,7 +127,12 @@ Read queries (e.g. `ListItems` for the dashboard) additionally filter
 - **Why goose**: dual API (CLI + embeddable in Go) lets us run migrations from `main.go`
   at startup and from integration tests via testcontainers without shelling out.
 - **Location**: `db/migrations/` at repo root (not under `backend/` so tests and CI can find them).
-- **Naming**: `0001_init.up.sql` / `0001_init.down.sql`.
+- **Naming**: one SQL file per migration (e.g. `0001_init.sql`) carrying
+  goose's `-- +goose Up` and `-- +goose Down` directives inline. The
+  `XXX.up.sql` / `XXX.down.sql` split-file convention belongs to
+  `golang-migrate/migrate` and is **not** supported by goose — feeding
+  goose split files makes it panic with `duplicate version detected`.
+  See `spec-kit-notes.md` "Refinements / Pivots" 2026-05-30.
 
 ## 7. Schema (initial migration)
 

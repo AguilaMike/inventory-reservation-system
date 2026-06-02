@@ -1,0 +1,41 @@
+# golangci-lint configuration for the Reservation System backend.
+# Schema: golangci-lint v2 (current at 2026-05-29).
+# Run via: cd backend && golangci-lint run ./...
+
+version: "2"
+
+run:
+  timeout: 5m
+  # Project go.mod targets Go 1.26; the local golangci-lint binary must be
+  # built with a Go toolchain >= 1.26 (the official 2.5.0 release binary
+  # is built with 1.25 and panics on our packages). Rebuild locally with:
+  #   go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0
+  # When upstream releases a binary built with Go 1.26+, the rebuild step
+  # becomes optional.
+  go: "1.26"
+
+linters:
+  default: none
+  enable:
+    - govet        # core static analysis (shadow, unreachable, atomic-misuse, ...)
+    - staticcheck  # deep static checker (deprecated APIs, perf smells, contract bugs)
+    - errcheck     # enforce that every returned error is handled
+    - gosec        # security scanner (SQLi, command injection, weak crypto, ...)
+    - gocyclo      # ciclomatic complexity cap
+
+  settings:
+    gocyclo:
+      min-complexity: 15
+
+  exclusions:
+    rules:
+      # Table-driven tests commonly exceed gocyclo and use t.Cleanup with
+      # intentionally-unchecked errors. Both are idiomatic in *_test.go.
+      - path: _test\.go
+        linters:
+          - gocyclo
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt

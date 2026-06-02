@@ -24,11 +24,20 @@ Thumbs.db
 coverage.out
 coverage.html
 
+# Go build artifacts — `go build ./...` from backend/ (or `go build .`
+# from cmd/api/) drops a binary named after the main package ("api")
+# into the working dir. Pin every main-package name we ship so the
+# tree stays clean regardless of where the command was invoked.
+/backend/api
+/backend/cmd/api/api
+
 # Node / Vite / React
 node_modules/
 /frontend/dist/
 /frontend/.vite/
 /frontend/coverage/
+/frontend/stats.html
+*.local
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

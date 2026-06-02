@@ -1,0 +1,26 @@
+/* App dashboard shell (T053), modeled on docs/visual-reference.png. */
+
+.app {
+  min-height: 100vh;
+  background: #f8fafc;
+  color: #1e293b;
+}
+
+.topbar {
+  padding: 1rem 1.5rem;
+  background: #334155;
+  color: #fff;
+}
+
+.brand {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.layout {
+  display: flex;
+  gap: 1.5rem;
+  padding: 1.5rem;
+  align-items: flex-start;
+}

@@ -1,0 +1,32 @@
+/* ReservationSidebar styling (T053), modeled on docs/visual-reference.png. */
+
+.sidebar {
+  width: 16rem;
+  flex-shrink: 0;
+  padding: 1rem;
+  background: #f1f5f9;
+  border-radius: 0.5rem;
+  align-self: flex-start;
+}
+
+.title {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.empty {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #64748b;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
