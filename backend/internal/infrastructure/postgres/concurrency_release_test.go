@@ -32,6 +32,20 @@ func newReleaseReservation(pool *pgxpool.Pool) *usecases.ReleaseReservation {
 	)
 }
 
+// newReclaimExpired builds a ReclaimExpired wired to the real adapters
+// over pool (the reclaim counterpart used by the release-while-expiring
+// race test).
+func newReclaimExpired(pool *pgxpool.Pool) *usecases.ReclaimExpired {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return usecases.NewReclaimExpired(
+		postgres.NewUnitOfWork(pool),
+		postgres.NewItemRepository(pool),
+		postgres.NewReservationRepository(),
+		noopBroadcaster{},
+		logger,
+	)
+}
+
 // seedActiveReservation inserts an item with the held quantity already
 // reflected in reserved_stock, plus one active reservation for it, and
 // returns the reservation id. This mimics the post-reserve state the
@@ -142,4 +156,92 @@ func TestRelease_TwiceIdempotent(t *testing.T) {
 		require.Equal(t, 0, reservedStockOf(t, pool, resID),
 			"stock must be returned exactly once under concurrency")
 	})
+}
+
+// seedExpiredActiveReservation inserts an item with its held quantity in
+// reserved_stock plus an active reservation whose expires_at is already in
+// the past — the exact state where the reclaim ticker and a manual release
+// can collide (Edge Case 2). Returns (itemID, reservationID).
+func seedExpiredActiveReservation(t *testing.T, pool *pgxpool.Pool, quantity int) (uuid.UUID, uuid.UUID) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	itemID := seedSingleItem(t, pool, quantity)
+	if _, err := pool.Exec(ctx,
+		"UPDATE items SET reserved_stock = $2 WHERE id = $1", itemID, quantity); err != nil {
+		t.Fatalf("seed reserved_stock: %v", err)
+	}
+	resID := uuid.New()
+	past := time.Now().UTC().Add(-90 * time.Second)
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO reservations (id, item_id, quantity, status, expires_at, created_at)
+		 VALUES ($1, $2, $3, 'active', $4, $5)`,
+		resID, itemID, quantity, past, past.Add(-60*time.Second)); err != nil {
+		t.Fatalf("seed reservation: %v", err)
+	}
+	return itemID, resID
+}
+
+// TestRelease_WhileExpiring covers spec.md Edge Case 2: a reservation hits
+// its deadline and the reclaim ticker fires at nearly the same instant a
+// shopper clicks Release. Both act on the same reservation. The item row
+// lock serializes the two transactions, so the held stock is returned
+// exactly once and the reservation ends in a single terminal state
+// (released or expired) — never double-returned, never negative.
+func TestRelease_WhileExpiring(t *testing.T) {
+	pool := testutil.StartPostgres(t)
+	itemID, resID := seedExpiredActiveReservation(t, pool, 3)
+	release := newReleaseReservation(pool)
+	reclaim := newReclaimExpired(pool)
+
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		errs []error
+	)
+	start := make(chan struct{})
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if _, err := release.Execute(ctx, resID, "race-release"); err != nil {
+			mu.Lock()
+			errs = append(errs, err)
+			mu.Unlock()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if _, err := reclaim.Execute(ctx); err != nil {
+			mu.Lock()
+			errs = append(errs, err)
+			mu.Unlock()
+		}
+	}()
+	close(start)
+	wg.Wait()
+
+	require.Empty(t, errs, "neither release nor reclaim may error under the race")
+
+	// Stock returned exactly once: reserved_stock back to 0, never negative.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var reserved int
+	require.NoError(t, pool.QueryRow(ctx,
+		"SELECT reserved_stock FROM items WHERE id = $1", itemID).Scan(&reserved))
+	require.Equal(t, 0, reserved, "held stock must be returned exactly once")
+
+	// The reservation ends in a single terminal state.
+	var status string
+	require.NoError(t, pool.QueryRow(ctx,
+		"SELECT status FROM reservations WHERE id = $1", resID).Scan(&status))
+	require.Contains(t, []string{"released", "expired"}, status,
+		"reservation must end released or expired, got %q", status)
 }
