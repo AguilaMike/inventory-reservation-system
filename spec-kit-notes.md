@@ -22,7 +22,7 @@ Required by the challenge submission artifacts.
 | Plan             | `/speckit.plan`          | plan.md + research.md + data-model.md + contracts/ + quickstart.md | done     |
 | Tasks            | `/speckit.tasks`         | `specs/001-reservation-system/tasks.md` (80 tasks, 6 phases — T080 added by an Implement-phase pivot, see Refinements) | done     |
 | Analyze          | `/speckit.analyze`       | 4 passes; 12 findings closed; 0 open (CRITICAL → LOW)              | done     |
-| Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/                               | next     |
+| Implement        | `/speckit.implement`     | backend/, frontend/, db/, contracts/                               | done     |
 
 ## Assumptions
 
@@ -169,6 +169,20 @@ was decided when the challenge was ambiguous.)
   own task commit — so T077 has NO commit of its own (nothing to stage).
   Recorded here for traceability per the "1 task = 1 commit" rule's spirit:
   a pure-verification task with a clean tree is logged, not committed.
+- 2026-06-02 — /speckit-implement T078 — documentation-drift sweep across
+  spec.md, plan.md, research.md, data-model.md and contracts/openapi.yaml,
+  cross-checked against the implementation on three axes: (1) the nine error
+  codes are identical in data-model §2, the OpenAPI Error schema, and the
+  http/errors.go mapper; (2) the three WebSocket event types
+  (inventory.updated / reservation.expired / reservation.released) match
+  research R-12, the OpenAPI annex, and every Publish call; (3) entity field
+  names line up — the status enum (active/released/expired), the
+  ReleaseResponse enum (released/already_released/already_expired), and the
+  reservation-event payload (reservation_id, item_id) are consistent
+  everywhere. The Item entity (data-model: persisted fields) and the Item
+  DTO (OpenAPI/wire: adds derived available_stock/out_of_stock, omits
+  timestamps) differ BY DESIGN, documented in data-model §1.1. No drift; no
+  edits required. Implement phase marked done above.
 
 ## Time Log
 
