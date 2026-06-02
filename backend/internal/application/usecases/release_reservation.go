@@ -108,23 +108,32 @@ func (uc *ReleaseReservation) releaseTx(ctx context.Context, tx ports.Tx, reserv
 		return nil, err // domain.ErrReservationNotFound -> 404
 	}
 
-	// Short-circuit no-ops: stock was already returned by a prior release
-	// or by the TTL reclaim. No lock, no stock movement (FR-010).
-	switch res.Status {
-	case domain.StatusReleased:
-		uc.logShortCircuit(start, requestID, res, "released")
-		return &ReleaseResult{Status: ReleaseAlreadyReleased, Reservation: res, ReleasedAt: res.ReleasedAt}, nil
-	case domain.StatusExpired:
-		uc.logShortCircuit(start, requestID, res, "expired")
-		return &ReleaseResult{Status: ReleaseAlreadyExpired, Reservation: res}, nil
+	// Fast-path short-circuit: if the first read already shows the
+	// reservation finalized, there is nothing to lock or move (FR-010).
+	if sc := uc.shortCircuit(res, start, requestID); sc != nil {
+		return sc, nil
 	}
 
-	// Active: lock the item, return the held quantity, flip to released.
+	// Active so far: lock the item to serialize against a concurrent
+	// release/reclaim of the same reservation.
 	item, err := uc.items.LockForUpdate(ctx, tx, res.ItemID)
 	if err != nil {
 		return nil, err
 	}
 	uc.logEvent("lock.acquired", start, requestID, reservationID, res.ItemID)
+
+	// Re-read the reservation UNDER the item lock. The first GetByID ran
+	// before we held the lock (READ COMMITTED), so a concurrent release or
+	// the reclaim tick could have finalized it in between (Edge Case 2).
+	// Re-checking here is what prevents a double stock return / over-release
+	// (domain invariant violation); the lock guarantees this view is final.
+	res, err = uc.reservations.GetByID(ctx, tx, reservationID)
+	if err != nil {
+		return nil, err
+	}
+	if sc := uc.shortCircuit(res, start, requestID); sc != nil {
+		return sc, nil
+	}
 
 	if err := item.Release(res.Quantity); err != nil {
 		return nil, err
@@ -148,6 +157,23 @@ func (uc *ReleaseReservation) releaseTx(ctx context.Context, tx ports.Tx, reserv
 		Item:        item,
 		ReleasedAt:  &releasedAt,
 	}, nil
+}
+
+// shortCircuit returns a no-op ReleaseResult when res is already finalized
+// (released or expired), or nil when it is still active and the caller must
+// proceed. Called twice: once on the pre-lock read (fast path) and once on
+// the post-lock re-read (the authoritative check that closes the race).
+func (uc *ReleaseReservation) shortCircuit(res *domain.Reservation, start time.Time, requestID string) *ReleaseResult {
+	switch res.Status {
+	case domain.StatusReleased:
+		uc.logShortCircuit(start, requestID, res, "released")
+		return &ReleaseResult{Status: ReleaseAlreadyReleased, Reservation: res, ReleasedAt: res.ReleasedAt}
+	case domain.StatusExpired:
+		uc.logShortCircuit(start, requestID, res, "expired")
+		return &ReleaseResult{Status: ReleaseAlreadyExpired, Reservation: res}
+	default:
+		return nil
+	}
 }
 
 // logEvent emits one structured line with the FR-021 / research.md R-10
