@@ -105,12 +105,28 @@ func (uc *ReclaimExpired) reclaimTx(ctx context.Context, tx ports.Tx) (ReclaimRe
 	}
 
 	affected := make(map[uuid.UUID]*domain.Item)
+	expiredReservations := make([]*domain.Reservation, 0, len(expired))
 	for _, res := range expired {
 		item, err := uc.items.LockForUpdate(ctx, tx, res.ItemID)
 		if err != nil {
 			return ReclaimResult{}, err
 		}
 		uc.logEvent("lock.acquired", res)
+
+		// Re-read the reservation under the item lock. ListExpired ran
+		// before we held the lock, so a concurrent manual Release could
+		// have flipped this reservation to released (and returned its
+		// stock) in between (spec.md Edge Case 2). If it is no longer
+		// active, skip it — releasing again would over-release and trip
+		// ErrInvariantViolation. This mirrors the short-circuit in
+		// ReleaseReservation.
+		current, err := uc.reservations.GetByID(ctx, tx, res.ID)
+		if err != nil {
+			return ReclaimResult{}, err
+		}
+		if current.Status != domain.StatusActive {
+			continue
+		}
 
 		if err := item.Release(res.Quantity); err != nil {
 			return ReclaimResult{}, err
@@ -124,13 +140,17 @@ func (uc *ReclaimExpired) reclaimTx(ctx context.Context, tx ports.Tx) (ReclaimRe
 			return ReclaimResult{}, err
 		}
 		affected[item.ID] = item
+		expiredReservations = append(expiredReservations, res)
 	}
 
 	items := make([]*domain.Item, 0, len(affected))
 	for _, item := range affected {
 		items = append(items, item)
 	}
-	return ReclaimResult{AffectedItems: items, ExpiredReservations: expired}, nil
+	// ExpiredReservations carries only the rows this call actually expired
+	// (skipped ones were already finalized by a concurrent Release), so the
+	// post-commit reservation.expired broadcasts match reality.
+	return ReclaimResult{AffectedItems: items, ExpiredReservations: expiredReservations}, nil
 }
 
 // logEvent emits one structured line with the FR-021 / research.md R-10
