@@ -13,6 +13,8 @@ package testutil
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,18 +34,51 @@ import (
 // requires the SECOND occurrence so the readiness signal is honest.
 const containerStartupTimeout = 60 * time.Second
 
-// StartPostgres returns a *pgxpool.Pool connected to a fresh
-// postgres:16-alpine container with all db/migrations/ applied AND
-// db/seed.sql executed. The caller (a test, hence the *testing.T)
-// reuses the pool across subtests; call TruncateAll to reset state
-// between cases.
+// One shared container+pool per test process. Each Go test package compiles
+// to its own test binary, so this yields ONE postgres container per package
+// rather than one per StartPostgres call. That is what keeps
+// `go test ./... -race -count=10` (T076, the Constitution II gate) from
+// saturating Docker: a per-call container would spin up dozens of containers
+// at once and trip "connection refused" during migrations. The container is
+// reaped by testcontainers' Ryuk sidecar when the test process exits, so no
+// explicit teardown is needed (and must not be per-test — the pool outlives
+// every individual test).
+var (
+	sharedOnce sync.Once
+	sharedPool *pgxpool.Pool
+	sharedErr  error
+)
+
+// StartPostgres returns a *pgxpool.Pool connected to a postgres:16-alpine
+// container with all db/migrations/ applied and db/seed.sql executed. The
+// container is created once per test process and shared; every call
+// truncates and re-seeds (TruncateAll) so each test still starts from the
+// pristine six-item baseline — tests stay isolated without paying for a
+// fresh container each time.
 //
-// t.Cleanup terminates the container and closes the pool.
 // On any setup failure the helper calls t.Fatalf so the test fails
 // immediately with a clear message.
 func StartPostgres(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
+	sharedOnce.Do(func() {
+		sharedPool, sharedErr = bootstrapSharedContainer()
+	})
+	if sharedErr != nil {
+		t.Fatalf("testutil: start shared postgres: %v", sharedErr)
+	}
+
+	// Reset to the seeded baseline so this test is isolated from whatever
+	// the previous test in this package left behind.
+	TruncateAll(t, sharedPool)
+	return sharedPool
+}
+
+// bootstrapSharedContainer starts the container, builds the pool, and runs
+// migrations + seed via the same code path production uses. It returns an
+// error (rather than calling t.Fatalf) so the failure surfaces on whichever
+// test first triggered the sync.Once, with the pool left nil.
+func bootstrapSharedContainer() (*pgxpool.Pool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), containerStartupTimeout)
 	defer cancel()
 
@@ -65,59 +100,50 @@ func StartPostgres(t *testing.T) *pgxpool.Pool {
 		),
 	)
 	if err != nil {
-		t.Fatalf("testutil: start postgres container: %v", err)
+		return nil, fmt.Errorf("start postgres container: %w", err)
 	}
 
 	dsn, err := ctr.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
 		_ = testcontainers.TerminateContainer(ctr)
-		t.Fatalf("testutil: build connection string: %v", err)
+		return nil, fmt.Errorf("build connection string: %w", err)
 	}
 
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		_ = testcontainers.TerminateContainer(ctr)
-		t.Fatalf("testutil: build pool: %v", err)
+		return nil, fmt.Errorf("build pool: %w", err)
 	}
 
-	// Tests run quietly: silence the bootstrap INFO logs by default
-	// (an ERROR-level logger swallows the migration / seed lines).
-	// Tests that want to inspect bootstrap behavior can shadow this
-	// by constructing their own logger and calling pg.Apply* directly.
+	// Tests run quietly: an ERROR-level logger swallows the migration/seed
+	// INFO lines.
 	logger := logging.New("ERROR")
 
 	migrationsDir, err := pg.FindRepoPath("db", "migrations")
 	if err != nil {
 		pool.Close()
 		_ = testcontainers.TerminateContainer(ctr)
-		t.Fatalf("testutil: locate db/migrations: %v", err)
+		return nil, fmt.Errorf("locate db/migrations: %w", err)
 	}
 	if err := pg.ApplyMigrations(ctx, pool, migrationsDir, logger); err != nil {
 		pool.Close()
 		_ = testcontainers.TerminateContainer(ctr)
-		t.Fatalf("testutil: apply migrations: %v", err)
+		return nil, fmt.Errorf("apply migrations: %w", err)
 	}
 
 	seedPath, err := pg.FindRepoPath("db", "seed.sql")
 	if err != nil {
 		pool.Close()
 		_ = testcontainers.TerminateContainer(ctr)
-		t.Fatalf("testutil: locate db/seed.sql: %v", err)
+		return nil, fmt.Errorf("locate db/seed.sql: %w", err)
 	}
 	if err := pg.ApplySeed(ctx, pool, seedPath, logger); err != nil {
 		pool.Close()
 		_ = testcontainers.TerminateContainer(ctr)
-		t.Fatalf("testutil: apply seed: %v", err)
+		return nil, fmt.Errorf("apply seed: %w", err)
 	}
 
-	t.Cleanup(func() {
-		pool.Close()
-		if err := testcontainers.TerminateContainer(ctr); err != nil {
-			t.Logf("testutil: terminate container (non-fatal): %v", err)
-		}
-	})
-
-	return pool
+	return pool, nil
 }
 
 // TruncateAll wipes items, reservations, and idempotency_keys with
