@@ -183,6 +183,21 @@ was decided when the challenge was ambiguous.)
   DTO (OpenAPI/wire: adds derived available_stock/out_of_stock, omits
   timestamps) differ BY DESIGN, documented in data-model §1.1. No drift; no
   edits required. Implement phase marked done above.
+- 2026-06-02 — /speckit-implement T079 — privacy check (Constitution
+  Technical Standards: no originator company name anywhere public). Swept
+  versioned content (`git grep -in`), commit messages (`git log --all`), the
+  branch name, file/dir names, and the git remote. RESULT: clean. The only
+  "beyond" hits are the English preposition in three code comments and one
+  task note — never the company as a proper noun ("Beyond" with a capital
+  appears nowhere). The challenge docs reference the requirement itself ("No
+  company name in the public repository") without naming any company. The
+  remote (github.com/AguilaMike/…) does not expose the originator. Local
+  path `…/Proyectos/beyond/…` is outside the repo root and never committed.
+  Noted separately: CLAUDE.md and the .claude/skills + .specify SpecKit
+  files ARE versioned; kept deliberately (this is a personal challenge repo
+  where showing the SpecKit workflow and project context is an asset, not a
+  work repo — the global "don't commit Claude files" rule targets the
+  latter).
 
 ## Time Log
 
