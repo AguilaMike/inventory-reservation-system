@@ -1,9 +1,9 @@
 // App is the root component of the Reservation System frontend. It composes
 // the inventory grid (T051/T052) and the reservation sidebar (T053/T054) in
-// a two-column dashboard. A reservation revision counter links the two: a
-// reserve in the grid or a release in the sidebar bumps it, which re-reads
-// the sidebar's localStorage list and refreshes the grid's stock. US3
-// replaces this poll-and-bump model with WebSocket-driven reactivity.
+// a two-column dashboard. The grid is now WebSocket-reactive (T068), so it
+// needs no external refresh. A reservation revision counter still drives
+// the sidebar, which reads the non-reactive localStorage store: a reserve
+// or release bumps it so the sidebar re-reads its list.
 import { useState } from 'react';
 
 import { InventoryGrid } from './components/InventoryGrid';
@@ -20,7 +20,7 @@ function App() {
         <h1 className={styles.brand}>Atomic Inventory</h1>
       </header>
       <main className={styles.layout}>
-        <InventoryGrid onReservation={bump} refreshSignal={reservationRevision} />
+        <InventoryGrid onReservation={bump} />
         <ReservationSidebar revision={reservationRevision} onReleased={bump} />
       </main>
     </div>

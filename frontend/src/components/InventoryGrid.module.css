@@ -18,18 +18,9 @@
   color: #1e293b;
 }
 
-.refresh {
-  padding: 0.375rem 0.75rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 0.375rem;
-  background: #fff;
-  color: #475569;
-  font-size: 0.8125rem;
-  cursor: pointer;
-}
-
-.refresh:hover {
-  background: #f1f5f9;
+.empty {
+  color: #64748b;
+  font-size: 0.875rem;
 }
 
 .grid {
