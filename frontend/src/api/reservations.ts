@@ -42,3 +42,34 @@ export async function createReservation(
   }
   return (await res.json()) as Reservation;
 }
+
+// ReleaseOutcome is the DELETE /reservations/{id} 200 body
+// (contracts/openapi.yaml #/components/schemas/ReleaseResponse). All three
+// status values are successes — only `released` actually moved stock; the
+// `already_*` values are idempotent no-ops (FR-010).
+export interface ReleaseOutcome {
+  id: string;
+  item_id: string;
+  status: 'released' | 'already_released' | 'already_expired';
+  released_at: string | null;
+}
+
+// releaseReservation releases the reservation identified by id. The UUID is
+// the bearer credential (FR-019), so no other auth is sent. A 200 (any of
+// the three statuses) resolves; a 404 (unknown id) rejects with an
+// ApiError. The caller (T061) removes the id from the local store on any
+// 200 outcome, since all three mean "this reservation no longer holds
+// stock".
+export async function releaseReservation(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ReleaseOutcome> {
+  const res = await fetch(`${API_BASE_URL}/reservations/${id}`, {
+    method: 'DELETE',
+    signal,
+  });
+  if (!res.ok) {
+    throw await parseError(res);
+  }
+  return (await res.json()) as ReleaseOutcome;
+}
