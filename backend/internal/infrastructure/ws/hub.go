@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -144,7 +145,34 @@ func (h *Hub) Publish(eventType string, payload any) {
 }
 
 // registerClient and unregisterClient are the hub's side of the client
-// lifecycle, used by the upgrade handler (T064) and the read pump (T063).
-// They funnel through the channels so Run remains the sole map owner.
+// lifecycle, used by Serve below and the read pump (T063). They funnel
+// through the channels so Run remains the sole map owner.
 func (h *Hub) registerClient(c *Client)   { h.register <- c }
 func (h *Hub) unregisterClient(c *Client) { h.unregister <- c }
+
+// upgrader turns a GET /ws request into a WebSocket connection. CheckOrigin
+// returns true (any origin) because the dashboard is anonymous and the
+// frontend runs on a different dev origin; the same permissive stance as
+// the CORS middleware (T018). Tightening this is a deployment concern, not
+// a challenge requirement.
+var upgrader = websocket.Upgrader{
+	CheckOrigin: func(*http.Request) bool { return true },
+}
+
+// Serve upgrades an HTTP request to a WebSocket, registers the new client
+// with the hub, and starts its read/write pumps. It is the exported seam
+// the GET /ws handler (T064) delegates to, so the pumps and client
+// internals stay private to this package. The upgrade itself writes the
+// error response on failure, so the caller does nothing on a non-nil
+// error beyond logging.
+func (h *Hub) Serve(w http.ResponseWriter, r *http.Request) error {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return err
+	}
+	client := newClient(h, conn)
+	h.registerClient(client)
+	go client.writePump()
+	go client.readPump()
+	return nil
+}
